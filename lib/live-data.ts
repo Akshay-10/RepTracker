@@ -124,6 +124,8 @@ export type LiveBodyMetric = {
 };
 
 export type LiveSnapshot = {
+  userId: string;
+  activeWorkout: { workoutId: string; completedSets: number; startedAt: string } | null;
   setupRequired: boolean;
   profile: {
     name: string;
@@ -519,6 +521,7 @@ export async function getLiveSnapshot(userId: string): Promise<LiveSnapshot> {
 
   const recentSetsByExercise = new Map<string, DbSet[]>();
   sessions.forEach((session) => {
+    if (session.status !== "completed") return;
     session.workout_sets?.forEach((set) => {
       if (!set.completed) return;
       const existing = recentSetsByExercise.get(set.exercise_id) ?? [];
@@ -696,6 +699,12 @@ export async function getLiveSnapshot(userId: string): Promise<LiveSnapshot> {
 
   return {
     setupRequired,
+    userId,
+    activeWorkout: (() => {
+      const active = sessions.find((session) => session.status === "active" && plan.some((day) => day.databaseId === session.workout_day_id));
+      return active?.workout_day_id ? { workoutId: active.workout_day_id,
+        completedSets: active.workout_sets.filter((set) => set.completed).length, startedAt: active.started_at } : null;
+    })(),
     profile: {
       name: profile?.name || "Athlete",
       age: profile?.age ?? null,

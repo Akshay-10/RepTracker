@@ -7,10 +7,7 @@ import {
   Dumbbell,
   LockKeyhole,
   Settings2,
-  ShieldCheck,
   Shuffle,
-  Sparkles,
-  Target,
 } from "lucide-react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
@@ -54,12 +51,13 @@ export function PlanContent({
         <PageHeading
           eyebrow="YOUR PROGRAM"
           title="No active plan yet."
-          copy="Complete onboarding after the database schema is installed to create your live training plan."
+          copy="Set your goals and schedule to create your training plan."
+          actions={<Link className="button button-primary" href="/onboarding">Create a plan <ArrowRight size={17} /></Link>}
         />
         <Panel className="rest-day-card">
           <span>0</span>
           <h3>Your plan will appear here.</h3>
-          <p>No seeded or hardcoded workout is being shown for this account.</p>
+          <p>Choose how often you want to train and the equipment available to you.</p>
         </Panel>
       </>
     );
@@ -70,11 +68,11 @@ export function PlanContent({
     <>
       <PageHeading
         eyebrow="YOUR PROGRAM"
-        title="Six days. One clear direction."
-        copy="A familiar structure with just enough intelligent variation to keep progress moving."
+        title="Your training plan"
+        copy={`${plan.length} scheduled days. Choose a day to review or start its workout.`}
         actions={
-          <Link className="button button-primary" href="/workout/today">
-            Start today’s workout <ArrowRight size={17} />
+          <Link className="button button-primary" href={`/workout/session/${day.databaseId}`}>
+            Start {day.day} workout <ArrowRight size={17} />
           </Link>
         }
       />
@@ -84,15 +82,7 @@ export function PlanContent({
         <div>
           <span className="status-chip"><span /> ACTIVE BLOCK</span>
           <h2>Active training plan</h2>
-          <p>{plan.length} scheduled days · Synced from Supabase</p>
-        </div>
-        <div className="block-progress">
-          <span><strong>{plan.length}</strong> training days</span>
-          <div><i style={{ width: plan.length ? "100%" : "0%" }} /></div>
-        </div>
-        <div className="block-target">
-          <Target size={18} />
-          <span><small>PLAN SOURCE</small><strong>Live database</strong></span>
+          <p>{plan.length} scheduled days · {plan.reduce((sum, item) => sum + item.exercises.reduce((sets, exercise) => sets + exercise.sets, 0), 0)} sets per week</p>
         </div>
       </div>
 
@@ -179,8 +169,8 @@ export function PlanContent({
           <Panel className="variation-settings-card">
             <PanelHeader
               eyebrow="VARIATION ENGINE"
-              title="Familiar, not stale"
-              action={<CoachTag>LOCAL + AI</CoachTag>}
+              title="Exercise variety"
+              action={<CoachTag>YOUR PREFERENCE</CoachTag>}
             />
             <p>
               Main lifts stay stable. Accessories rotate only when they match the
@@ -200,7 +190,7 @@ export function PlanContent({
                       {item === "stable"
                         ? "Fewest changes"
                         : item === "moderate"
-                          ? "30–40% rotates"
+                          ? "Balanced variety"
                           : "More frequent swaps"}
                     </small>
                   </span>
@@ -214,16 +204,6 @@ export function PlanContent({
             </Link>
           </Panel>
 
-          <Panel className="rules-card">
-            <p className="eyebrow">GUARDRAILS</p>
-            <h3>How your plan adapts</h3>
-            <ul>
-              <li><ShieldCheck size={16} /><span><strong>60–70% stable</strong> for measurable overload</span></li>
-              <li><Shuffle size={16} /><span><strong>Accessories rotate</strong> every 1–2 weeks</span></li>
-              <li><Clock3 size={16} /><span><strong>90-minute cap</strong> and 18–24 working sets</span></li>
-              <li><Sparkles size={16} /><span><strong>Every swap explained</strong> before you accept it</span></li>
-            </ul>
-          </Panel>
         </aside>
       </div>
     </>

@@ -4,16 +4,13 @@ import {
   Activity,
   BarChart3,
   BicepsFlexed,
-  BookOpen,
   CalendarRange,
   ChevronDown,
   Dumbbell,
   Gauge,
   House,
-  Medal,
   Menu,
   Moon,
-  Ruler,
   Settings,
   Sun,
   UserRound,
@@ -29,13 +26,10 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { displayWeight } from "@/lib/units";
 
 const navigation = [
-  { label: "Dashboard", href: "/dashboard", icon: Gauge },
+  { label: "Overview", href: "/dashboard", icon: Gauge },
   { label: "Today’s workout", href: "/workout/today", icon: Dumbbell },
   { label: "Workout plan", href: "/plan", icon: CalendarRange },
-  { label: "Exercise library", href: "/exercises", icon: BookOpen },
   { label: "Progress", href: "/progress", icon: BarChart3 },
-  { label: "Body tracking", href: "/body", icon: Ruler },
-  { label: "Personal records", href: "/records", icon: Medal },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
@@ -93,7 +87,7 @@ export function AppShell({
         </div>
         <nav className="side-nav" aria-label="Main navigation">
           <span className="side-label">TRAINING</span>
-          {navigation.slice(0, 4).map((item) => (
+          {navigation.slice(0, 3).map((item) => (
             <Link
               className={`side-link ${isCurrent(pathname, item.href) ? "active" : ""}`}
               href={item.href}
@@ -101,12 +95,20 @@ export function AppShell({
             >
               <item.icon size={18} strokeWidth={1.8} />
               <span>{item.label}</span>
-              {item.href === "/workout/today" && (
-                <span className="live-dot" title="Today’s workout ready" />
-              )}
             </Link>
           ))}
           <span className="side-label side-label-spaced">INSIGHTS</span>
+          {navigation.slice(3, 4).map((item) => (
+            <Link
+              className={`side-link ${isCurrent(pathname, item.href) ? "active" : ""}`}
+              href={item.href}
+              key={item.href}
+            >
+              <item.icon size={18} strokeWidth={1.8} />
+              <span>{item.label}</span>
+            </Link>
+          ))}
+          <span className="side-label side-label-spaced">ACCOUNT</span>
           {navigation.slice(4).map((item) => (
             <Link
               className={`side-link ${isCurrent(pathname, item.href) ? "active" : ""}`}
@@ -118,13 +120,6 @@ export function AppShell({
             </Link>
           ))}
         </nav>
-        <div className="sidebar-block">
-          <div className="block-top">
-            <span>DATA STATUS</span>
-            <strong>LIVE</strong>
-          </div>
-          <p>Supabase cloud sync for this account</p>
-        </div>
         <Link className="sidebar-user" href="/settings">
           <span className="avatar">{viewer.initials}</span>
           <span>

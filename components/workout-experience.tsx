@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  CircleHelp,
   Clock3,
   Dumbbell,
   Flame,
@@ -25,14 +24,16 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ExerciseVariant,
   LoggedSet,
   WorkoutExercise,
 } from "@/lib/types";
-import { estimateOneRepMax, suggestVariation } from "@/lib/variation-engine";
-import { CoachTag, ProgressRing } from "@/components/ui";
+import { suggestVariation } from "@/lib/variation-engine";
+import { useWorkoutDraft } from "@/components/use-workout-draft";
+import { restSeconds } from "@/lib/workout-draft";
+import { ProgressRing } from "@/components/ui";
 import { createClient } from "@/utils/supabase/client";
 import {
   displayLoadInput,
@@ -42,6 +43,53 @@ import {
   unitToKg,
   type WeightUnit,
 } from "@/lib/units";
+
+function SetNumberInput({ value, onValue, ...props }: {
+  value: number; onValue: (value: number) => void; id: string;
+  "aria-label": string; inputMode: "decimal" | "numeric";
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const decimal = props.inputMode === "decimal";
+  const pattern = decimal ? /^\d*(?:\.\d*)?$/ : /^\d*$/;
+  const commit = (raw: string) => {
+    const next = raw.replace(/,/g, ".");
+    if (!pattern.test(next)) return;
+    setText(next);
+    // Keep a partial value such as `27.` visible while the athlete finishes typing.
+    if (next !== "" && next !== ".") onValue(Number(next));
+  };
+  return <input {...props} type="text" autoComplete="off" spellCheck={false}
+    value={editing ? text : String(value)}
+    onFocus={(event) => { setText(String(value)); setEditing(true); event.target.select(); }}
+    onChange={(event) => commit(event.currentTarget.value)}
+    onPaste={(event) => {
+      const pasted = event.clipboardData.getData("text").trim();
+      const input = event.currentTarget;
+      const next = `${input.value.slice(0, input.selectionStart ?? input.value.length)}${pasted}${input.value.slice(input.selectionEnd ?? input.value.length)}`;
+      if (!pattern.test(next.replace(/,/g, "."))) event.preventDefault();
+    }}
+    onBlur={() => { if (text === "" || text === ".") onValue(0); setEditing(false); }}
+  />;
+}
+
+function FinishConfirmation({ completed, total, saving, onCancel, onConfirm }: {
+  completed: number; total: number; saving: boolean; onCancel: () => void; onConfirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return <dialog ref={dialog} className="finish-dialog" aria-labelledby="finish-title" onCancel={(event) => {
+    event.preventDefault(); if (!saving) onCancel();
+  }}>
+    <CheckCircle2 size={28} />
+    <h2 id="finish-title">Finish this workout?</h2>
+    <p>{completed} of {total} sets completed.{completed < total ? " Unchecked sets won’t count toward your progress." : " All planned sets are complete."}</p>
+    <div>
+      <button className="button button-secondary" disabled={saving} onClick={onCancel}>Keep training</button>
+      <button className="button button-primary" disabled={saving} onClick={onConfirm}>{saving ? "Saving…" : "Save & finish"}</button>
+    </div>
+  </dialog>;
+}
 
 function secondsLabel(seconds: number) {
   const minutes = Math.floor(seconds / 60);
@@ -113,9 +161,9 @@ function RestTimer({
         sublabel="REST"
       />
       <div className="timer-copy">
-        <span>NEXT SET</span>
-        <strong>{seconds > 0 ? "Recover with intent" : "You’re ready"}</strong>
-        <small>{seconds > 0 ? "Breathe. Reset. Repeat." : "Start when your form is set."}</small>
+        <span>REST TIMER</span>
+        <strong>{seconds > 0 ? "Rest between sets" : "Ready for your next set"}</strong>
+        <small>{seconds > 0 ? "Take a breath before your next set." : "Start when you feel ready."}</small>
       </div>
       <div className="timer-controls">
         <button onClick={() => onChange(Math.max(0, seconds - 15))}>−15</button>
@@ -259,14 +307,20 @@ function ExerciseCard({
   onSetChange: (setNumber: number, field: "weight" | "reps", value: number) => void;
   onComplete: (setNumber: number) => void;
   onOpenVariations: () => void;
-  onFeedback: (type: string, message: string) => void;
+  onFeedback: (type: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const [reasonOpen, setReasonOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const completeCount = sets.filter((set) => set.completed).length;
   const complete = completeCount === exercise.sets;
   const displayName = selectedVariant?.name ?? exercise.name;
+  const [feedbackSaving, setFeedbackSaving] = useState(false);
+  const reportFeedback = async (type: string, message: string) => {
+    setFeedbackSaving(true);
+    try { await onFeedback(type); setFeedback(message); }
+    catch { setFeedback("Could not save feedback. Please try again."); }
+    finally { setFeedbackSaving(false); }
+  };
 
   return (
     <motion.article
@@ -276,7 +330,7 @@ function ExerciseCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: Math.min(index * 0.035, 0.2) }}
     >
-      <button className="exercise-summary" onClick={() => setOpen(!open)}>
+      <button className="exercise-summary" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="exercise-index">
           {complete ? <Check size={16} /> : String(index + 1).padStart(2, "0")}
         </span>
@@ -307,64 +361,11 @@ function ExerciseCard({
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.24 }}
           >
-            <div className="exercise-insight">
-              <span className="insight-icon"><Sparkles size={15} /></span>
-              <div>
-                <span><CoachTag>WHY THIS?</CoachTag></span>
-                <p>{exercise.reason}</p>
-                {reasonOpen && (
-                  <small>
-                    Slot match: {exercise.movement} · {exercise.target} · {exercise.goal}.
-                    Your plan keeps main lifts stable and rotates lower-fatigue accessories.
-                  </small>
-                )}
-              </div>
-              <button onClick={() => setReasonOpen(!reasonOpen)}>
-                {reasonOpen ? "Less" : "Details"}
-              </button>
+            <div className="logging-context">
+              <span>Target <strong>{exercise.repMin}–{exercise.repMax} reps</strong> · {secondsLabel(exercise.rest)} rest</span>
+              <button onClick={onOpenVariations}><ArrowLeftRight size={15} /> Swap</button>
             </div>
-
-            <div className="exercise-tools">
-              <button onClick={onOpenVariations}>
-                <ArrowLeftRight size={15} />
-                Swap variation
-              </button>
-              <button onClick={() => { setFeedback("Kept for next week"); onFeedback("keep_next_week", "Kept for next week"); }}>
-                <Heart size={15} />
-                Keep next week
-              </button>
-              <button onClick={() => { setFeedback("Added to avoid list"); onFeedback("avoid", "Added to avoid list"); }}>
-                <ThumbsDown size={15} />
-                Avoid
-              </button>
-              <button className="pain-button" onClick={() => { setFeedback("Pain flag saved — reduce load and stop if pain persists"); onFeedback("pain", "Pain flag saved"); }}>
-                <AlertTriangle size={15} />
-                Felt pain
-              </button>
-            </div>
-
-            {feedback && (
-              <div className="feedback-banner">
-                <CheckCircle2 size={15} />
-                {feedback}
-                <button onClick={() => setFeedback(null)}><X size={13} /></button>
-              </div>
-            )}
-
-            <div className="previous-strip">
-              <span>
-                <small>LAST SESSION</small>
-                <strong>{formatPreviousBest(exercise.previousBest, weightUnit)}</strong>
-              </span>
-              <span>
-                <small>BEST EST. 1RM</small>
-                <strong>{displayWeight(estimateOneRepMax(exercise.lastWeight, exercise.repMin + 2), weightUnit)}</strong>
-              </span>
-              <span>
-                <small>TODAY’S TARGET</small>
-                <strong>+1 rep total</strong>
-              </span>
-            </div>
+            <p className="last-performance">Recent best set: <strong>{formatPreviousBest(exercise.previousBest, weightUnit)}</strong></p>
 
             <div className="set-table">
               <div className="set-table-head">
@@ -384,7 +385,7 @@ function ExerciseCard({
                     key={set.setNumber}
                   >
                     <span className="set-number">
-                      {set.completed ? <Check size={15} /> : set.setNumber}
+                      {set.setNumber}
                     </span>
                     <div className="set-field">
                       <label className="set-field-label" htmlFor={weightInputId}>
@@ -397,14 +398,12 @@ function ExerciseCard({
                         >
                           <Minus size={14} />
                         </button>
-                        <input
+                        <SetNumberInput
                           id={weightInputId}
                           aria-label={`${displayName} set ${set.setNumber} weight in ${weightUnit}`}
                           inputMode="decimal"
-                          value={displayLoadInput(set.weight, weightUnit)}
-                          onChange={(event) =>
-                            onSetChange(set.setNumber, "weight", Number(event.target.value))
-                          }
+                          value={Number(displayLoadInput(set.weight, weightUnit))}
+                          onValue={(value) => onSetChange(set.setNumber, "weight", value)}
                         />
                         <button
                           onClick={() => onSetChange(set.setNumber, "weight", kgToUnit(set.weight, weightUnit) + weightStep)}
@@ -425,14 +424,12 @@ function ExerciseCard({
                         >
                           <Minus size={14} />
                         </button>
-                        <input
+                        <SetNumberInput
                           id={repsInputId}
                           aria-label={`${displayName} set ${set.setNumber} reps`}
                           inputMode="numeric"
                           value={set.reps}
-                          onChange={(event) =>
-                            onSetChange(set.setNumber, "reps", Number(event.target.value))
-                          }
+                          onValue={(value) => onSetChange(set.setNumber, "reps", value)}
                         />
                         <button
                           onClick={() => onSetChange(set.setNumber, "reps", set.reps + 1)}
@@ -446,6 +443,8 @@ function ExerciseCard({
                       whileTap={{ scale: 0.92 }}
                       className={`complete-set ${set.completed ? "done" : ""}`}
                       onClick={() => onComplete(set.setNumber)}
+                      aria-pressed={set.completed}
+                      disabled={!set.completed && set.reps < 1}
                       aria-label={set.completed ? `Mark ${displayName} set ${set.setNumber} incomplete` : `Complete ${displayName} set ${set.setNumber}`}
                     >
                       {set.completed ? <Check size={17} /> : <span>Complete</span>}
@@ -457,6 +456,16 @@ function ExerciseCard({
             <div className="exercise-footer">
               <p><Zap size={14} /> {exercise.formTip}</p>
             </div>
+            <details className="exercise-details">
+              <summary>Exercise guidance & preferences</summary>
+              <p>{exercise.reason}</p>
+              <div className="exercise-tools">
+                <button disabled={feedbackSaving} onClick={() => void reportFeedback("keep_next_week", "Saved to your favorites.")}><Heart size={15} /> Keep next week</button>
+                <button disabled={feedbackSaving} onClick={() => void reportFeedback("avoid", "Added to your avoid list.")}><ThumbsDown size={15} /> Avoid exercise</button>
+                <button disabled={feedbackSaving} className="pain-button" onClick={() => void reportFeedback("pain", "Pain flag saved. Stop this movement if it hurts.")}><AlertTriangle size={15} /> Report pain</button>
+              </div>
+              {feedback && <p role="status">{feedback}</p>}
+            </details>
           </motion.div>
         )}
       </AnimatePresence>
@@ -465,6 +474,7 @@ function ExerciseCard({
 }
 
 export function WorkoutExperience({
+  userId,
   workout,
   variationMode,
   avoidedExercises,
@@ -474,6 +484,7 @@ export function WorkoutExperience({
   autoStartRestTimer,
   restTimerSound,
 }: {
+  userId: string;
   workout: import("@/lib/types").WorkoutDay;
   variationMode: "stable" | "moderate" | "high";
   avoidedExercises: string[];
@@ -489,209 +500,59 @@ export function WorkoutExperience({
     const start = new Date(now.getFullYear(), 0, 1);
     return Math.max(1, Math.ceil((now.getTime() - start.getTime()) / 604_800_000));
   });
-  const [loggedSets, setLoggedSets] = useState<Record<string, LoggedSet[]>>(() =>
-    Object.fromEntries(
-      workout.exercises.map((item) => [
-        item.id,
-        Array.from({ length: item.sets }, (_, index) => ({
-          exerciseId: item.id,
-          setNumber: index + 1,
-          weight: item.lastWeight,
-          reps: item.repMin,
-          completed: false,
-        })),
-      ]),
-    ),
-  );
-  const [timer, setTimer] = useState({ seconds: 0, total: 0, active: false });
+  const { draft, ready, saving, finishing, localError, error, restored, store } = useWorkoutDraft(userId, workout);
   const [variationExercise, setVariationExercise] = useState<WorkoutExercise | null>(null);
-  const [selectedVariants, setSelectedVariants] = useState<Record<string, ExerciseVariant>>(
-    () =>
-      Object.fromEntries(
-        workout.exercises.flatMap((exercise) =>
-          exercise.selectedVariant
-            ? [[exercise.id, exercise.selectedVariant] as const]
-            : [],
-        ),
-      ),
-  );
-  const [warmupOpen, setWarmupOpen] = useState(true);
-  const [warmupDone, setWarmupDone] = useState(false);
-  const [finished, setFinished] = useState(false);
-  const [finishedDuration, setFinishedDuration] = useState(0);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [startedAt] = useState(() => Date.now());
+  const [warmupOpen, setWarmupOpen] = useState(false);
+  const [confirmFinish, setConfirmFinish] = useState(false);
   const [syncError, setSyncError] = useState("");
-  const storageKey = `repforge-active-workout-${workout.databaseId ?? workout.key}`;
+  const [now, setNow] = useState(() => Date.now());
+  const [unit, setUnit] = useState(weightUnit);
+  const lastCue = useRef<number | null>(null);
+  const loggedSets = draft?.sets ?? {};
+  const selectedVariants = draft?.variants ?? {};
+  const warmupDone = draft?.warmupDone ?? false;
+  const completeSets = Object.values(loggedSets).flat().filter((set) => set.completed).length;
+  const totalSets = Object.values(loggedSets).flat().length;
+  const progress = totalSets ? Math.round(completeSets / totalSets * 100) : 0;
+  const seconds = draft ? restSeconds(draft.rest, now) : 0;
+  const elapsed = draft ? Math.max(0, Math.floor(((draft.finishedAt ?? now) - draft.startedAt) / 1000)) : 0;
+  const dirty = Boolean(draft && draft.revision > draft.syncedRevision);
 
   useEffect(() => {
-    const saved = localStorage.getItem(storageKey);
-    const savedSession = localStorage.getItem(`${storageKey}-session`);
-    let timeout: number | undefined;
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        timeout = window.setTimeout(() => setLoggedSets(parsed), 0);
-      } catch {
-        localStorage.removeItem(storageKey);
-      }
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
+  useEffect(() => {
+    const end = draft?.rest.endsAt;
+    if (end && seconds === 0 && lastCue.current !== end) {
+      lastCue.current = end;
+      if (restTimerSound && now - end < 3000) playTimerCue();
     }
-    if (savedSession) {
-      timeout = window.setTimeout(() => setSessionId(savedSession), 0);
-    }
-    return () => {
-      if (timeout) window.clearTimeout(timeout);
-    };
-  }, [storageKey]);
+  }, [draft?.rest.endsAt, seconds, restTimerSound, now]);
 
-  useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(loggedSets));
-  }, [loggedSets, storageKey]);
-
-  useEffect(() => {
-    if (!timer.active || timer.seconds <= 0) return;
-    const interval = window.setInterval(() => {
-      setTimer((current) => {
-        if (current.seconds <= 1) {
-          if (restTimerSound) playTimerCue();
-          return { ...current, seconds: 0, active: false };
-        }
-        return { ...current, seconds: current.seconds - 1 };
-      });
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [restTimerSound, timer.active, timer.seconds]);
-
-  const completeSets = useMemo(
-    () =>
-      Object.values(loggedSets)
-        .flat()
-        .filter((set) => set.completed).length,
-    [loggedSets],
-  );
-  const totalSets = useMemo(
-    () => Object.values(loggedSets).flat().length,
-    [loggedSets],
-  );
-  const progress = totalSets ? Math.round((completeSets / totalSets) * 100) : 0;
-
-  const setValue = (
-    exerciseId: string,
-    setNumber: number,
-    field: "weight" | "reps",
-    value: number,
-  ) => {
+  const setValue = (exerciseId: string, setNumber: number, field: "weight" | "reps", value: number) => {
     if (!Number.isFinite(value)) return;
-    const nextValue =
-      field === "weight"
-        ? Number(unitToKg(Math.max(0, value), weightUnit).toFixed(2))
-        : Math.max(0, Math.round(value));
-    const exercise = workout.exercises.find((item) => item.id === exerciseId);
-    const currentSet = loggedSets[exerciseId]?.find(
-      (set) => set.setNumber === setNumber,
-    );
-    const setToSync = currentSet?.completed
-      ? { ...currentSet, [field]: nextValue }
-      : null;
-    setLoggedSets((current) => ({
-      ...current,
-      [exerciseId]: current[exerciseId].map((set) =>
-        set.setNumber === setNumber ? { ...set, [field]: nextValue } : set,
-      ),
-    }));
-    if (exercise && setToSync) {
-      void syncCompletedSet(exercise, setToSync);
-    }
+    const nextValue = field === "weight"
+      ? Math.min(99999, Number(unitToKg(Math.max(0, value), unit).toFixed(2)))
+      : Math.min(1000, Math.max(0, Math.round(value)));
+    store.update((current) => ({ ...current, sets: { ...current.sets,
+      [exerciseId]: current.sets[exerciseId].map((set) => set.setNumber === setNumber
+        ? { ...set, [field]: nextValue, completed: field === "reps" && nextValue === 0 ? false : set.completed } : set),
+    }}));
   };
 
-  const ensureSession = async () => {
-    if (sessionId) return sessionId;
-    const supabase = createClient();
-    const { data: authData } = await supabase.auth.getClaims();
-    const userId = authData?.claims?.sub;
-    if (!userId) throw new Error("Your session expired. Please sign in again.");
-    const { data, error } = await supabase
-      .from("workout_sessions")
-      .insert({
-        user_id: userId,
-        workout_day_id: workout.databaseId ?? null,
-        started_at: new Date(startedAt).toISOString(),
-        status: "active",
-      })
-      .select("id")
-      .single();
-    if (error) throw error;
-    setSessionId(data.id);
-    localStorage.setItem(`${storageKey}-session`, data.id);
-    return data.id as string;
-  };
-
-  const persistSet = async (
-    id: string,
-    exercise: WorkoutExercise,
-    set: LoggedSet,
-  ) => {
-    const supabase = createClient();
-    const { error } = await supabase.from("workout_sets").upsert(
-      {
-        session_id: id,
-        exercise_id: exercise.id,
-        set_number: set.setNumber,
-        weight: set.weight,
-        reps: set.reps,
-        completed: set.completed,
-        rest_seconds: exercise.rest,
-      },
-      { onConflict: "session_id,exercise_id,set_number" },
-    );
-    if (error) throw error;
-  };
-
-  const syncCompletedSet = async (
-    exercise: WorkoutExercise,
-    set: LoggedSet,
-  ) => {
-    try {
-      setSyncError("");
-      const id = await ensureSession();
-      await persistSet(id, exercise, set);
-    } catch (error) {
-      setSyncError(error instanceof Error ? error.message : "Set sync failed.");
-    }
-  };
-
-  const toggleComplete = async (exercise: WorkoutExercise, setNumber: number) => {
-    const currentSet = loggedSets[exercise.id].find(
-      (set) => set.setNumber === setNumber,
-    );
-    const completing = !currentSet?.completed;
-    setLoggedSets((current) => ({
-      ...current,
-      [exercise.id]: current[exercise.id].map((set) =>
-        set.setNumber === setNumber
-          ? { ...set, completed: !set.completed }
-          : set,
-      ),
-    }));
-    if (completing && autoStartRestTimer) {
-      setTimer({
-        seconds: exercise.rest,
-        total: exercise.rest,
-        active: true,
-      });
-    }
-    try {
-      setSyncError("");
-      const id = await ensureSession();
-      if (currentSet) {
-        await persistSet(id, exercise, {
-          ...currentSet,
-          completed: completing,
-        });
-      }
-    } catch (error) {
-      setSyncError(error instanceof Error ? error.message : "Set sync failed.");
-    }
+  const toggleComplete = (exercise: WorkoutExercise, setNumber: number) => {
+    store.update((current) => {
+      const set = current.sets[exercise.id].find((item) => item.setNumber === setNumber)!;
+      if (!set.completed && set.reps < 1) return current;
+      return { ...current,
+        rest: !set.completed && autoStartRestTimer
+          ? { endsAt: Date.now() + exercise.rest * 1000, remaining: exercise.rest, total: exercise.rest }
+          : current.rest,
+        sets: { ...current.sets, [exercise.id]: current.sets[exercise.id].map((item) =>
+          item.setNumber === setNumber ? { ...item, completed: !item.completed } : item) },
+      };
+    });
   };
 
   const saveFeedback = async (
@@ -701,13 +562,13 @@ export function WorkoutExperience({
     const supabase = createClient();
     const { data: authData } = await supabase.auth.getClaims();
     const userId = authData?.claims?.sub;
-    if (!userId) return;
+    if (!userId) throw new Error("Sign in again to save feedback.");
     const { error } = await supabase.from("exercise_feedback").insert({
       user_id: userId,
       exercise_id: exercise.id,
       feedback_type: feedbackType,
     });
-    if (error) setSyncError(error.message);
+    if (error) throw error;
 
     const preferenceField =
       feedbackType === "avoid"
@@ -739,7 +600,7 @@ export function WorkoutExperience({
           updated_at: new Date().toISOString(),
         })
         .eq("user_id", userId);
-      if (preferenceError) setSyncError(preferenceError.message);
+      if (preferenceError) throw preferenceError;
     }
   };
 
@@ -802,36 +663,15 @@ export function WorkoutExperience({
 
   const finishWorkout = async () => {
     try {
-      const id = await ensureSession();
-      const supabase = createClient();
-      const duration = Math.max(1, Math.round((Date.now() - startedAt) / 60_000));
-      const { error: rpcError } = await supabase.rpc("finish_workout_session", {
-        p_session_id: id,
-      });
-      if (rpcError) {
-        const { error } = await supabase
-          .from("workout_sessions")
-          .update({
-            status: "completed",
-            completed_at: new Date().toISOString(),
-            duration_minutes: duration,
-          })
-          .eq("id", id);
-        if (error) throw error;
-      }
-      localStorage.removeItem(storageKey);
-      localStorage.removeItem(`${storageKey}-session`);
-      setFinishedDuration(duration);
-      setFinished(true);
+      await store.finish();
+      setConfirmFinish(false);
       router.refresh();
-    } catch (error) {
-      setSyncError(
-        error instanceof Error ? error.message : "Workout completion failed.",
-      );
-    }
+    } catch { setConfirmFinish(false); }
   };
 
-  if (finished) {
+  if (!ready || !draft) return <div className="workout-loading" role="status"><Dumbbell size={28} /><h1>Opening your workout</h1><p>Restoring your saved sets…</p></div>;
+
+  if (draft.finishedAt) {
     return (
       <div className="workout-finished">
         <motion.div
@@ -843,35 +683,36 @@ export function WorkoutExperience({
           <Check size={38} />
         </motion.div>
         <p className="eyebrow">SESSION COMPLETE</p>
-        <h1>Proof, forged.</h1>
+        <h1>Workout saved.</h1>
         <p>
           You completed {completeSets} working sets and saved the session.
           Recovery starts now.
         </p>
         <div className="finish-stats">
-          <span><strong>{finishedDuration}</strong><small>minutes</small></span>
+          <span><strong>{Math.max(1, Math.round(elapsed / 60))}</strong><small>minutes</small></span>
           <span><strong>{completeSets}</strong><small>sets logged</small></span>
-          <span><strong>{displayVolume(Object.values(loggedSets).flat().filter((set) => set.completed).reduce((sum, set) => sum + set.weight * set.reps, 0), weightUnit)}</strong><small>volume</small></span>
+          <span><strong>{displayVolume(Object.values(loggedSets).flat().filter((set) => set.completed).reduce((sum, set) => sum + set.weight * set.reps, 0), unit)}</strong><small>volume</small></span>
         </div>
         <div className="finish-actions">
           <Link className="button button-primary" href="/dashboard">Back to dashboard</Link>
           <Link className="button button-secondary" href="/progress">View progress</Link>
+          <button className="button button-quiet" onClick={store.startAnother}>Start another session</button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="workout-page">
+    <div className={`workout-page ${draft.rest.total > 0 ? "has-rest-timer" : ""}`}>
       <header className="workout-header">
         <div className="workout-header-main">
           <div>
-            <p className="eyebrow">{workout.day.toUpperCase()} · TODAY’S FORGE</p>
+            <p className="eyebrow">{workout.day.toUpperCase()} · WORKOUT</p>
             <h1>{workout.title}</h1>
             <p>{workout.focus}</p>
           </div>
           <div className="workout-header-actions">
-            <span><Clock3 size={15} /> {workout.duration} min</span>
+            <span><Clock3 size={15} /> {secondsLabel(elapsed)} elapsed</span>
             <span><Dumbbell size={15} /> {workout.exercises.length} movements</span>
           </div>
         </div>
@@ -887,11 +728,25 @@ export function WorkoutExperience({
         </div>
       </header>
 
+      <div className="workout-save-status" role="status" aria-live="polite">
+        <span className={error || localError ? "save-warning" : ""}>
+          {error || localError ? <AlertTriangle size={16} /> : <ShieldCheck size={16} />}
+          {localError ? (dirty ? "Browser backup unavailable. Keep this tab open until synced." : "Cloud saved · browser backup unavailable")
+            : saving ? "Saved locally · syncing…"
+            : error ? (draft.revision > 0 ? "Saved locally · sync pending" : "Cloud unavailable · local backup ready")
+            : dirty ? "Saved on this device" : draft.revision > 0 ? "All changes saved" : "Your sets save automatically"}
+        </span>
+        {(error || dirty) && <button disabled={saving} onClick={() => void store.sync().catch(() => {})}>Retry sync</button>}
+        <div className="workout-units" aria-label="Weight unit">
+          {(["kg", "lb"] as const).map((value) => <button key={value} aria-pressed={unit === value} onClick={() => setUnit(value)}>{value === "lb" ? "lbs" : "kg"}</button>)}
+        </div>
+      </div>
+      {restored && draft.revision > 0 && <p className="resume-note">Session restored · continue from your last set.</p>}
       {includeWarmup && <section className={`warmup-card ${warmupDone ? "done" : ""}`}>
-        <button className="warmup-heading" onClick={() => setWarmupOpen(!warmupOpen)}>
+        <button className="warmup-heading" aria-expanded={warmupOpen} onClick={() => setWarmupOpen(!warmupOpen)}>
           <span className="warmup-icon"><Flame size={18} /></span>
           <span>
-            <span><strong>Primer, not punishment</strong><em>WARM-UP</em></span>
+            <span><strong>{warmupDone ? "Warm-up complete" : "Warm-up"}</strong>{warmupDone && <Check size={16} />}</span>
             <small>8–10 minutes · Keep 3+ reps in reserve</small>
           </span>
           {warmupOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
@@ -911,7 +766,7 @@ export function WorkoutExperience({
               </div>
               <button
                 className={`button ${warmupDone ? "button-secondary" : "button-quiet"}`}
-                onClick={() => setWarmupDone(!warmupDone)}
+                onClick={() => { store.update((current) => ({ ...current, warmupDone: !current.warmupDone })); setWarmupOpen(false); }}
               >
                 {warmupDone ? <><Check size={16} /> Warm-up done</> : "Mark complete"}
               </button>
@@ -923,12 +778,12 @@ export function WorkoutExperience({
       <div className="exercise-list-heading">
         <div>
           <p className="eyebrow">WORKING SETS</p>
-          <h2>Build the session</h2>
+          <h2>Log your sets</h2>
         </div>
-        <span><CircleHelp size={14} /> {autoStartRestTimer ? "Complete a set to start rest automatically" : "Complete a set to save it to your log"}</span>
+        <span>Enter your weight and reps, then tap the check.</span>
       </div>
 
-      <div className="exercise-list">
+      <fieldset className="exercise-list workout-fields" disabled={finishing}>
         {syncError && <div className="feedback-banner"><AlertTriangle size={15} />{syncError}<button onClick={() => setSyncError("")}><X size={13} /></button></div>}
         {workout.exercises.map((exercise, index) => (
           <ExerciseCard
@@ -936,8 +791,8 @@ export function WorkoutExperience({
             index={index}
             sets={loggedSets[exercise.id] ?? []}
             selectedVariant={selectedVariants[exercise.id]}
-            weightUnit={weightUnit}
-            defaultOpen={index === 0}
+            weightUnit={unit}
+            defaultOpen={index === Math.max(0, workout.exercises.findIndex((item) => loggedSets[item.id]?.some((set) => !set.completed)))}
             onSetChange={(setNumber, field, value) =>
               setValue(exercise.id, setNumber, field, value)
             }
@@ -947,7 +802,7 @@ export function WorkoutExperience({
             key={exercise.id}
           />
         ))}
-      </div>
+      </fieldset>
 
       <div className="finish-workout-bar">
         <div>
@@ -956,31 +811,29 @@ export function WorkoutExperience({
         </div>
         <button
           className="button button-primary"
-          onClick={finishWorkout}
-          disabled={completeSets === 0}
+          onClick={() => setConfirmFinish(true)}
+          disabled={completeSets === 0 || finishing}
         >
           <CheckCircle2 size={18} />
-          Finish workout
+          {finishing ? "Saving workout…" : "Finish workout"}
         </button>
       </div>
 
+      {confirmFinish && <FinishConfirmation completed={completeSets} total={totalSets} saving={finishing}
+        onCancel={() => setConfirmFinish(false)} onConfirm={() => void finishWorkout()} />}
+
       <AnimatePresence>
-        {timer.total > 0 && (
-          <RestTimer
-            seconds={timer.seconds}
-            total={timer.total}
-            active={timer.active}
-            onToggle={() =>
-              setTimer((current) => ({ ...current, active: !current.active }))
-            }
-            onChange={(seconds) =>
-              setTimer((current) => ({
-                ...current,
-                seconds,
-                total: Math.max(current.total, seconds),
-              }))
-            }
-            onClose={() => setTimer({ seconds: 0, total: 0, active: false })}
+        {draft.rest.total > 0 && (
+          <RestTimer seconds={seconds} total={draft.rest.total} active={draft.rest.endsAt !== null && seconds > 0}
+            onToggle={() => store.update((current) => ({ ...current, rest: { ...current.rest,
+              remaining: seconds || current.rest.total,
+              endsAt: current.rest.endsAt && seconds > 0 ? null : Date.now() + (seconds || current.rest.total) * 1000,
+            } }))}
+            onChange={(value) => store.update((current) => ({ ...current, rest: {
+              total: Math.max(current.rest.total, value), remaining: value,
+              endsAt: current.rest.endsAt !== null ? Date.now() + value * 1000 : null,
+            } }))}
+            onClose={() => store.update((current) => ({ ...current, rest: { endsAt: null, remaining: 0, total: 0 } }))}
           />
         )}
       </AnimatePresence>
@@ -996,11 +849,11 @@ export function WorkoutExperience({
             weekNumber={weekNumber}
             onSelect={(choice) => {
               void saveVariation(variationExercise, choice);
-              setSelectedVariants((current) => {
-                const next = { ...current };
-                if (choice) next[variationExercise.id] = choice;
-                else delete next[variationExercise.id];
-                return next;
+              store.update((current) => {
+                const variants = { ...current.variants };
+                if (choice) variants[variationExercise.id] = choice;
+                else delete variants[variationExercise.id];
+                return { ...current, variants };
               });
               setVariationExercise(null);
             }}

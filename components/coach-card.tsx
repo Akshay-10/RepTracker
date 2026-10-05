@@ -39,6 +39,7 @@ export function CoachCard({
       : null,
   );
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const [question, setQuestion] = useState("");
   const sourceLabel =
     response?.source === "ai"
@@ -50,10 +51,13 @@ export function CoachCard({
           : "Ready";
 
   const askCoach = async (taskType = "weekly_review") => {
+    if (loading) return;
     setLoading(true);
+    setError("");
     try {
       const result = await fetch("/api/ai/coach", {
         method: "POST",
+        signal: AbortSignal.timeout(45000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           task_type: taskType,
@@ -77,17 +81,9 @@ export function CoachCard({
       setResponse(await result.json());
       setQuestion("");
     } catch (error) {
-      setResponse({
-        summary:
-          error instanceof Error && error.message
-            ? `The live coach could not be reached: ${error.message}. Your local training data remains available, and no workout history was sent.`
-            : "The live coach could not be reached. Your local training data remains available, and no workout history was sent.",
-        recommendations: [],
-        warnings: [],
-        next_actions: ["Try generating the review again in a moment."],
-        confidence: "low",
-        source: "local",
-      });
+      setError(error instanceof Error && error.name === "TimeoutError"
+        ? "The coach took too long to respond. Please try again."
+        : "Could not get a review right now. Your workout is unaffected; please try again.");
     } finally {
       setLoading(false);
     }
@@ -104,27 +100,31 @@ export function CoachCard({
           {sourceLabel}
         </span>
       </div>
-      <h2>{response ? "Your live training review." : "Generate your first live review."}</h2>
+      <h2>{response ? "Your training review" : "A clearer next step"}</h2>
       <p>{response?.summary ?? "Forge AI will analyze your saved profile, completed sessions, volume, records, and feedback only when you ask."}</p>
-      <div className="coach-insight">
+      {response && <div className="coach-insight">
         <Sparkles size={15} />
         <span>
           <strong>{response ? "Next move" : "Data boundary"}</strong>
           {response?.next_actions[0] ?? "Compact summaries only—never your full raw history."}
         </span>
-      </div>
+      </div>}
+      {error && <p className="coach-error" role="alert">{error}</p>}
+      {!response && <button className="button button-secondary coach-review-button" disabled={loading} onClick={() => void askCoach()}>
+        {loading ? "Reviewing your training…" : "Review my training"}
+      </button>}
       <div className="coach-ask">
         <input
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
-          onKeyDown={(event) => event.key === "Enter" && askCoach("progress_explanation")}
+          onKeyDown={(event) => event.key === "Enter" && question.trim() && !loading && askCoach("progress_explanation")}
           placeholder="Ask about progress or a plateau…"
           aria-label="Ask Forge AI"
         />
         <motion.button
           whileTap={{ scale: 0.93 }}
           onClick={() => askCoach("progress_explanation")}
-          disabled={loading}
+          disabled={loading || !question.trim()}
           aria-label="Ask coach"
         >
           {loading ? <LoaderCircle className="spin" size={18} /> : <ArrowRight size={18} />}

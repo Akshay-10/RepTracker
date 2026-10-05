@@ -25,6 +25,8 @@ export default async function TodayWorkoutPage() {
   }
   return (
     <WorkoutExperience
+      key={data.todayWorkout.databaseId}
+      userId={viewer.id}
       workout={data.todayWorkout}
       variationMode={data.preferences.variationMode as "stable" | "moderate" | "high"}
       avoidedExercises={data.preferences.exercisesToAvoid}

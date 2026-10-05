@@ -64,9 +64,9 @@ export default async function ProgressPage() {
     <>
       <PageHeading
         eyebrow="PROGRESS ANALYTICS"
-        title="The work is showing."
-        copy="Clear trends, useful comparisons, and no vanity metrics."
-        actions={<span className="source-pill ai">Live Supabase</span>}
+        title="Your progress"
+        copy="Strength, consistency, and volume from your completed workouts."
+        actions={<Link className="button button-secondary" href="/workout/today">Log a workout <Dumbbell size={16} /></Link>}
       />
 
       <div className="progress-stats">

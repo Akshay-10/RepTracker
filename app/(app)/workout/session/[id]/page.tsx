@@ -22,6 +22,8 @@ export default async function WorkoutSessionPage({
   if (!workout) redirect("/plan");
   return (
     <WorkoutExperience
+      key={workout.databaseId}
+      userId={viewer.id}
       workout={workout}
       variationMode={data.preferences.variationMode as "stable" | "moderate" | "high"}
       avoidedExercises={data.preferences.exercisesToAvoid}
