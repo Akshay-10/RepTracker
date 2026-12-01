@@ -18,7 +18,7 @@ Open [the local tracker](http://localhost:3000/tracking). Add the local and depl
 
 ## Tracking
 
-- The default week uses Push A/B, Pull A/B, and Legs A/B plus light core work on Sunday. Every day has one core movement. Swap compatible exercises before starting a session to log the actual movement performed.
+- The default week uses Push A/B, Pull A/B, and Legs A/B with a short biceps and core workout on Sunday. Biceps are trained directly on Tuesday, Friday, and Sunday. Chest is trained on Monday and Thursday. Every day has one core movement. Swap compatible exercises before starting a session to log the actual movement performed.
 - The new plan is used for new accounts and automatically replaces the original untouched template. Accounts with an edited plan can opt in from the workout list. Applying the plan keeps workout-day IDs and logged history.
 - Active workouts keep a browser backup and sync changes to Supabase, with kilograms used for stored loads. Finishing returns to the same weekly list. A subsequent workout opens with unchecked sets.
 - Weight entries are dated in Asia/Kolkata. Updates on the same date edit that day's row while preserving any notes and other measurements. Backdated entries are placed in order, and weight is displayed in kg or lb.

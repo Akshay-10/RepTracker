@@ -97,6 +97,8 @@ body { margin: 0; }
 .track-plan-progress { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px 10px; color: var(--quiet); font-size: 12px; margin-block: 13px 18px; }
 .track-plan-progress span { display: flex; align-items: center; gap: 5px; }
 .track-plan-progress svg { color: var(--rust); }
+.track-plan p.track-plan-focus { display: flex; gap: 8px 14px; flex-wrap: wrap; margin-bottom: 13px; color: var(--quiet); font-size: 12px; }
+.track-plan-focus strong { color: var(--ink); font-weight: 700; }
 .track-movements-heading { display: flex; justify-content: space-between; align-items: center; padding-block: 10px 7px; border-top: 1px solid var(--line); }
 .track-movements-heading h3, .track-history h3 { font-size: 14px; font-weight: 760; }
 .track-movements-heading > span { margin-right: 41px; color: var(--quiet); font-size: 11px; }

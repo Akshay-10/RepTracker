@@ -5,16 +5,29 @@ import pg from "pg";
 
 const db = new pg.Client({ connectionString: process.env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 10_000 });
 const user = randomUUID();
+const previousUser = randomUUID();
 const query = (sql, params) => db.query(sql, params);
+const applyInTransaction = async (file) => {
+  const migration = await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), "utf8");
+  await query(migration.replace(/^begin;\s*/i, "").replace(/commit;\s*$/i, ""));
+};
+const setAccountClaims = (id) => query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: id, role: "authenticated" })]);
 
 try {
   await db.connect();
   await query("begin");
-  const migration = await readFile(new URL("../supabase/migrations/20261201_tracking.sql", import.meta.url), "utf8");
-  await query(migration.replace(/^begin;\s*/i, "").replace(/commit;\s*$/i, ""));
-  await query("insert into auth.users (id,email,raw_user_meta_data,raw_app_meta_data,aud,role,created_at,updated_at) values ($1,$2,'{}','{}','authenticated','authenticated',now(),now())", [user, `tracking.qa.${user}@example.com`]);
-  await query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: user, role: "authenticated" })]);
+  await applyInTransaction("20261201_tracking.sql");
+  for (const id of [user, previousUser]) {
+    await query("insert into auth.users (id,email,raw_user_meta_data,raw_app_meta_data,aud,role,created_at,updated_at) values ($1,$2,'{}','{}','authenticated','authenticated',now(),now())", [id, `tracking.qa.${id}@example.com`]);
+  }
+  await setAccountClaims(previousUser);
   await query("set local role authenticated");
+  await query("select public.ensure_tracking_plan()");
+  const previousRows = (await query(`select d.id, d.day_of_week, w.id as exercise_row
+    from workout_days d join workout_day_exercises w on w.workout_day_id=d.id
+    where d.user_id=$1 and w.sort_order=1 order by d.day_of_week`, [previousUser])).rows;
+
+  await setAccountClaims(user);
   await query("select public.create_default_workout_plan()");
   const original = (await query("select id from workout_days where user_id=$1 and day_of_week=1", [user])).rows[0].id;
   const oldExercise = (await query("select exercise_id from workout_day_exercises where workout_day_id=$1 order by sort_order limit 1", [original])).rows[0].exercise_id;
@@ -22,23 +35,34 @@ try {
   await query("insert into workout_sessions(id,user_id,workout_day_id,status) values ($1,$2,$3,'completed')", [historic, user, original]);
   await query("insert into workout_sets(session_id,exercise_id,set_number,weight,reps,completed) values ($1,$2,1,30,10,true)", [historic, oldExercise]);
 
-  assert.equal((await query("select public.ensure_tracking_plan() as upgraded")).rows[0].upgraded, true);
+  await query("reset role");
+  await applyInTransaction("20261201213000_biceps_frequency.sql");
+  const updatedRows = (await query(`select d.id, d.day_of_week, w.id as exercise_row
+    from workout_days d join workout_day_exercises w on w.workout_day_id=d.id
+    where d.user_id=$1 and w.sort_order=1 order by d.day_of_week`, [previousUser])).rows;
+  assert.equal(updatedRows[0].id, previousRows[0].id);
+  assert.deepEqual(updatedRows.slice(1), previousRows.slice(1));
+  assert.notEqual(updatedRows[0].exercise_row, previousRows[0].exercise_row);
+  await query("set local role authenticated");
+  assert.equal((await query("select has_function_privilege('public.apply_tracking_plan(uuid,boolean)','EXECUTE') as allowed")).rows[0].allowed, false);
   assert.equal((await query("select public.ensure_tracking_plan() as upgraded")).rows[0].upgraded, false);
   const days = (await query(`select d.id, d.title, d.day_of_week, array_agg(e.muscle_group order by w.sort_order) as muscles,
     array_agg(e.slug order by w.sort_order) as slugs from workout_days d join workout_day_exercises w on w.workout_day_id=d.id
     join exercises e on e.id=w.exercise_id where d.user_id=$1 group by d.id order by d.sort_order`, [user])).rows;
-  assert.deepEqual(days.map((day) => day.title), ["Push A", "Pull A", "Legs A", "Push B", "Pull B", "Legs B", "Core & Recovery"]);
+  assert.deepEqual(days.map((day) => day.title), ["Push A", "Pull A", "Legs A", "Push B", "Pull B", "Legs B", "Biceps & Core"]);
   assert.equal(days[0].id, original);
   assert.equal((await query("select workout_day_id from workout_sessions where id=$1", [historic])).rows[0].workout_day_id, original);
   assert.equal((await query("select count(*)::int n from workout_sets where session_id=$1", [historic])).rows[0].n, 1);
   assert.ok(days.every((day) => day.muscles.filter((muscle) => muscle === "Core").length === 1));
   assert.equal(new Set(days.map((day) => day.slugs.at(-1))).size, 7);
-  for (const muscle of ["Chest", "Back", "Legs", "Biceps"]) assert.equal(days.filter((day) => day.muscles.includes(muscle)).length, 2);
-  for (const day of days.filter((day) => day.muscles.includes("Biceps"))) assert.equal(day.muscles.filter((muscle) => muscle === "Biceps").length, 2);
+  for (const muscle of ["Chest", "Back", "Legs"]) assert.equal(days.filter((day) => day.muscles.includes(muscle)).length, 2);
+  assert.deepEqual(days.filter((day) => day.muscles.includes("Chest")).map((day) => day.day_of_week), [1, 4]);
+  assert.deepEqual(days.filter((day) => day.muscles.includes("Biceps")).map((day) => day.day_of_week), [2, 5, 0]);
+  assert.deepEqual(days.at(-1).slugs, ["cable-curl", "bird-dog"]);
   await query("update workout_days set title='Custom push' where id=$1", [original]);
   assert.equal((await query("select public.ensure_tracking_plan() as upgraded")).rows[0].upgraded, false);
   assert.equal((await query("select public.ensure_tracking_plan(true) as upgraded")).rows[0].upgraded, true);
-  console.log("PASS weekly balance, seven distinct core moves, safe upgrades, and preserved workout history");
+  console.log("PASS three biceps days, two chest days, seven core movements, persisted plan upgrades, and preserved workout history");
 
   const { rows: [today] } = await query(`select (now() at time zone 'Asia/Kolkata')::date::text as date,
     ((now() at time zone 'Asia/Kolkata')::date - 1)::text as yesterday,

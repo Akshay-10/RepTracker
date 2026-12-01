@@ -41,6 +41,7 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
   const activeFor = (id?: string) => sessions.find((session) => session.dayId === id && session.status === "active");
   const finishedThisWeek = (id: string) => sessions.some((item) => item.dayId === id && item.status === "completed" && item.date >= monday && item.date <= dates[6]);
   const completed = data.days.filter((day) => finishedThisWeek(day.databaseId)).length;
+  const muscleDays = (muscle: string) => data.days.filter((day) => day.exercises.some((exercise) => exercise.muscleGroup === muscle)).length;
   const chosen = selected?.exercises.map((exercise) => swaps[`${selected.databaseId}:${exercise.id}`] ?? exercise.id) ?? [];
   const containsCore = selected?.exercises.some(isAbsExercise);
   const byId = new Map(data.catalog.map((exercise) => [exercise.id, exercise]));
@@ -159,11 +160,15 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
                     aria-pressed={index === dayIndex} aria-current={todayIndex === dayIndex ? "date" : undefined}
                     onClick={() => { setIndex(dayIndex); setToast(""); }}>
                     <span>{day.slice(0, 3)}</span><strong>{Number(dates[dayIndex].slice(-2))}</strong>
-                    <span className="track-week-title">{workout?.title === "Core & Recovery" ? "Core" : workout?.title ?? "Rest"}</span>{done ? <Check size={13} /> : <i />}
+                    <span className="track-week-title">{workout?.title === "Biceps & Core" ? "Biceps" : workout?.title ?? "Rest"}</span>{done ? <Check size={13} /> : <i />}
                   </button>;
                 })}
               </div>
               <div className="track-plan-progress"><span><Check size={14} /> {completed} of {data.days.length} workouts logged this week</span>{containsCore && <span><Flame size={14} /> Daily core</span>}</div>
+              {data.days.length > 0 && <p className="track-plan-focus">{["Biceps", "Chest"].map((muscle) => {
+                const count = muscleDays(muscle);
+                return <span key={muscle}><strong>{muscle}</strong> {count} {count === 1 ? "day" : "days"}</span>;
+              })}</p>}
               {data.planError && <p className="track-error" role="alert">{data.planError}</p>}
               {selected && selected.exercises.length > 0 && <div className="track-movements">
                 <div className="track-movements-heading"><h3>{selected.day} exercises</h3><span>Sets × reps</span></div>
@@ -197,7 +202,7 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
       </div>
       <dialog ref={upgrade} className="track-dialog" aria-labelledby="upgrade-title" onCancel={(event) => { if (applying) event.preventDefault(); }}>
         <div className="track-dialog-title"><h2 id="upgrade-title">Use the balanced plan?</h2></div>
-        <p>This replaces your weekly templates with two push, two pull and two leg days plus a light core day. Logged workouts and weigh-ins stay in your history.</p>
+        <p>This replaces your weekly templates with two push, two pull and two leg days, plus light biceps and core work on Sunday. Logged workouts and weigh-ins stay in your history.</p>
         {accountError && <p role="alert" className="track-error">{accountError}</p>}
         <div className="track-dialog-actions"><button type="button" className="track-button track-button-outline" disabled={applying} onClick={() => upgrade.current?.close()}>Cancel</button><button type="button" className="track-button track-button-primary" disabled={applying} onClick={() => void applyBalancedPlan()}>{applying ? "Applying…" : "Use balanced plan"}</button></div>
       </dialog>

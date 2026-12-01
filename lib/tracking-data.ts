@@ -73,7 +73,7 @@ export async function getTrackingData(userId: string) {
     planError: setupError || (plan.error || exercises.error ? "The weekly plan could not load." : ""),
     weightError: weight.error ? "Weigh-ins could not load." : "",
     activityAvailable: !activity.error,
-    customPlan: days.length > 0 && !oldDefault && days.map((day) => day.title).join("/") !== "Push A/Pull A/Legs A/Push B/Pull B/Legs B/Core & Recovery",
+    customPlan: days.length > 0 && !oldDefault && days.map((day) => day.title).join("/") !== "Push A/Pull A/Legs A/Push B/Pull B/Legs B/Biceps & Core",
   };
 }
 

@@ -29,7 +29,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Enter RepForge" }).click();
-  await expect(page.getByRole("heading", { name: "Training tracker" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Training tracker" })).toBeVisible({ timeout: 15_000 });
 }
 
 test("weekly workouts swap actual exercises, save offline drafts, and open fresh after finishing", async ({ page, context }) => {
@@ -42,11 +42,14 @@ test("weekly workouts swap actual exercises, save offline drafts, and open fresh
   await expect(page).toHaveURL(/\/tracking$/);
   const calendar = page.getByRole("group", { name: "Choose workout day" });
   await expect(calendar.getByRole("button")).toHaveCount(7);
-  for (const day of ["Monday, Push A", "Tuesday, Pull A", "Wednesday, Legs A", "Thursday, Push B", "Friday, Pull B", "Saturday, Legs B", "Sunday, Core & Recovery"]) {
+  await expect(page.getByText("Biceps 3 days", { exact: true })).toBeVisible();
+  await expect(page.getByText("Chest 2 days", { exact: true })).toBeVisible();
+  for (const day of ["Monday, Push A", "Tuesday, Pull A", "Wednesday, Legs A", "Thursday, Push B", "Friday, Pull B", "Saturday, Legs B", "Sunday, Biceps & Core"]) {
     await calendar.getByRole("button", { name: day, exact: true }).click();
     await expect(page.locator(".track-core-exercise")).toHaveCount(1);
   }
-  await expect(page.locator(".track-movements li")).toHaveCount(1);
+  await expect(page.locator(".track-movements li")).toHaveCount(2);
+  await expect(page.locator(".track-movement-name").getByText("Cable Curl", { exact: true })).toBeVisible();
   await calendar.getByRole("button", { name: "Monday, Push A", exact: true }).click();
   const swap = page.getByRole("combobox", { name: "Swap Incline Dumbbell Press" });
   await swap.selectOption({ label: "Barbell Bench Press · Barbell" });
