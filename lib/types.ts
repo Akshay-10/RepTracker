@@ -15,6 +15,7 @@ export type WorkoutExercise = {
   slotId?: string;
   name: string;
   target: string;
+  muscleGroup?: string;
   secondary: string[];
   movement: string;
   focus: string;

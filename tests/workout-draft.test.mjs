@@ -89,16 +89,20 @@ test("rapid edits serialize cloud writes and finish waits for the newest values"
   assert.ok(store.getSnapshot().draft.finishedAt);
 });
 
-test("failed completion keeps the draft and completed sessions remain complete after reload", async () => {
+test("failed completion keeps the draft; reopening a completed workout starts unchecked", async () => {
   let fail = true;
   const { store, storage } = setup(undefined, { finish: async () => { if (fail) throw new Error("unavailable"); } });
   await store.initialize(); edit(store, 35, true);
   await assert.rejects(store.finish());
   assert.equal(store.getSnapshot().draft.finishedAt, null);
+  store.update((draft) => ({ ...draft, units: { bench: "lb" } }));
   fail = false; await store.finish();
+  assert.ok(store.getSnapshot().draft.finishedAt);
   const refreshed = setup(storage); await refreshed.store.initialize();
-  assert.ok(refreshed.store.getSnapshot().draft.finishedAt);
-  assert.equal(refreshed.store.getSnapshot().draft.sets.bench[0].weight, 35);
+  assert.equal(refreshed.store.getSnapshot().draft.finishedAt, null);
+  assert.equal(refreshed.store.getSnapshot().draft.sets.bench[0].completed, false);
+  assert.equal(refreshed.store.getSnapshot().draft.revision, 0);
+  assert.equal(refreshed.store.getSnapshot().draft.units.bench, "lb");
 });
 
 test("cloud recovery works when the local copy is missing, and dirty local edits win", async () => {
@@ -133,4 +137,75 @@ test("legacy drafts migrate without losing completed sets", async () => {
   const { store } = setup(storage); await store.initialize();
   assert.equal(store.getSnapshot().draft.sets.bench[0].weight, 77.5);
   assert.ok(storage.getItem(key)); await store.sync();
+});
+
+test("kg/lbs is remembered for each exercise without changing the normalized load", async () => {
+  const first = setup(); await first.store.initialize(); edit(first.store, 22.68, true);
+  first.store.update((draft) => ({ ...draft, units: { bench: "lb" } }));
+  const next = setup(first.storage); await next.store.initialize();
+  assert.equal(next.store.getSnapshot().draft.units.bench, "lb");
+  assert.equal(next.store.getSnapshot().draft.sets.bench[0].weight, 22.68);
+  await first.store.sync(); await next.store.sync();
+});
+
+test("fresh-session reset archives the previous draft before clearing sets and rest", async () => {
+  let archived;
+  const { store } = setup(undefined, { abandon: async (draft) => { archived = structuredClone(draft); } });
+  await store.initialize(); edit(store, 65, true);
+  store.update((draft) => ({ ...draft, warmupDone: true, rest: { endsAt: Date.now() + 60000, remaining: 60, total: 60 } }));
+  await store.restart();
+  assert.equal(archived.sets.bench[0].weight, 65);
+  assert.equal(archived.sets.bench[0].completed, true);
+  assert.equal(store.getSnapshot().draft.sets.bench[0].completed, false);
+  assert.equal(store.getSnapshot().draft.rest.total, 0);
+  assert.equal(store.getSnapshot().draft.warmupDone, false);
+});
+
+test("a failed reset preserves the active session and its local backup", async () => {
+  const { store, storage } = setup(undefined, { abandon: async () => { throw new Error("offline"); } });
+  await store.initialize(); edit(store, 70, true);
+  await assert.rejects(store.restart());
+  assert.equal(store.getSnapshot().draft.sets.bench[0].completed, true);
+  assert.equal(JSON.parse(storage.getItem(key)).sets.bench[0].weight, 70);
+});
+
+test("a completed remote session cannot be resurrected by a dirty local draft", async () => {
+  const first = setup(); await first.store.initialize(); edit(first.store, 80, true);
+  const finished = { ...first.store.getSnapshot().draft, finishedAt: Date.now() };
+  const next = setup(first.storage, { recover: async () => finished });
+  await next.store.initialize();
+  assert.equal(next.store.getSnapshot().draft.finishedAt, null);
+  assert.equal(next.store.getSnapshot().draft.sets.bench[0].completed, false);
+  await first.store.sync();
+});
+
+test("editing the future plan does not remove exercises from an unfinished session", async () => {
+  const first = setup(); await first.store.initialize(); edit(first.store, 57.5, true);
+  const changedPlan = { ...workout, exercises: [{ id: "row", sets: 2, lastWeight: 0, repMin: 10 }] };
+  const initial = createWorkoutDraft("athlete", changedPlan, sessionId);
+  const recovered = parseWorkoutDraft(first.storage.getItem(key), initial);
+  assert.equal(recovered.workout.exercises[0].id, "bench");
+  assert.equal(recovered.sets.bench[0].weight, 57.5);
+  assert.equal(recovered.sets.bench[0].completed, true);
+  first.store.setInitial(() => createWorkoutDraft("athlete", changedPlan, "cccccccc-cccc-4ccc-cccc-cccccccccccc"));
+  await first.store.restart();
+  assert.equal(first.store.getSnapshot().draft.workout.exercises[0].id, "row");
+  assert.equal(first.store.getSnapshot().draft.sets.row[0].completed, false);
+  await first.store.sync();
+});
+
+test("a reset draft uses the latest exercise swaps and a new start time when reopened", async () => {
+  const first = setup(); await first.store.initialize(); edit(first.store, 40, true);
+  await first.store.finish(); first.store.startAnother();
+  const changedPlan = { ...workout, exercises: [{ id: "row", sets: 2, lastWeight: 30, repMin: 10 }] };
+  const fresh = new WorkoutDraftStore({ key, storage: () => first.storage,
+    cloud: { recover: async () => null, save: async () => {}, finish: async () => {} },
+    initial: () => createWorkoutDraft("athlete", changedPlan, "cccccccc-cccc-4ccc-8ccc-cccccccccccc", 9000) });
+  await fresh.initialize();
+  const result = fresh.getSnapshot();
+  assert.equal(result.restored, false);
+  assert.equal(result.draft.startedAt, 9000);
+  assert.equal(result.draft.sets.row[0].weight, 30);
+  assert.equal(result.draft.sets.row[0].completed, false);
+  assert.equal(result.draft.sets.bench, undefined);
 });

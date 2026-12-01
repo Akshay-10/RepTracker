@@ -5,6 +5,7 @@ import {
   Check,
   Clock3,
   Dumbbell,
+  Pencil,
   LockKeyhole,
   Settings2,
   Shuffle,
@@ -12,18 +13,30 @@ import {
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
-import type { WorkoutDay } from "@/lib/types";
+import { useRouter } from "next/navigation";
+import type { WorkoutDay, WorkoutExercise } from "@/lib/types";
+import { PlanEditor } from "@/components/plan-editor";
+import { isAbsExercise } from "@/lib/workout-plan";
 import { CoachTag, PageHeading, Panel, PanelHeader } from "@/components/ui";
 import { createClient } from "@/utils/supabase/client";
 
 export function PlanContent({
   plan,
   initialVariationMode,
+  catalog,
+  initialDay,
+  initialEdit,
 }: {
   plan: WorkoutDay[];
   initialVariationMode: "stable" | "moderate" | "high";
+  catalog: WorkoutExercise[];
+  initialDay?: string;
+  initialEdit?: boolean;
 }) {
-  const [selected, setSelected] = useState(plan[0]?.key ?? "");
+  const router = useRouter();
+  const [selected, setSelected] = useState(initialDay ?? plan[0]?.databaseId ?? plan[0]?.key ?? "");
+  const [editing, setEditing] = useState(initialEdit ?? false);
+  const [saved, setSaved] = useState(false);
   const [mode, setMode] = useState<"stable" | "moderate" | "high">(
     initialVariationMode,
   );
@@ -44,7 +57,7 @@ export function PlanContent({
       .eq("user_id", userId);
     setModeStatus(error ? error.message : "Saved");
   };
-  const day = plan.find((item) => item.key === selected) ?? plan[0];
+  const day = plan.find((item) => (item.databaseId ?? item.key) === selected) ?? plan[0];
   if (!day) {
     return (
       <>
@@ -69,13 +82,14 @@ export function PlanContent({
       <PageHeading
         eyebrow="YOUR PROGRAM"
         title="Your training plan"
-        copy={`${plan.length} scheduled days. Choose a day to review or start its workout.`}
+        copy={`${plan.length} training days · up to 5 exercises + 1 abs finisher each day.`}
         actions={
           <Link className="button button-primary" href={`/workout/session/${day.databaseId}`}>
             Start {day.day} workout <ArrowRight size={17} />
           </Link>
         }
       />
+      {saved && <p className="plan-saved-note" role="status"><Check size={16} /> Workout updated. New sessions will use your changes.</p>}
 
       <div className="block-banner">
         <div className="block-number">{String(plan.length).padStart(2, "0")}</div>
@@ -91,10 +105,10 @@ export function PlanContent({
           <div className="day-tabs" role="tablist" aria-label="Workout days">
             {plan.map((item) => (
               <button
-                className={item.key === selected ? "active" : ""}
-                onClick={() => setSelected(item.key)}
+                className={(item.databaseId ?? item.key) === selected ? "active" : ""}
+                onClick={() => setSelected(item.databaseId ?? item.key)}
                 role="tab"
-                aria-selected={item.key === selected}
+                aria-selected={(item.databaseId ?? item.key) === selected}
                 key={item.key}
               >
                 <span>{item.shortDay}</span>
@@ -123,6 +137,7 @@ export function PlanContent({
                   <div className="day-program-meta">
                     <span><Clock3 size={15} /> {day.duration} min</span>
                     <span><Dumbbell size={15} /> {totalSets} sets</span>
+                    <button className="button button-secondary" onClick={() => { setSaved(false); setEditing(true); }}><Pencil size={15} /> Edit workout</button>
                   </div>
                 )}
               </div>
@@ -140,7 +155,7 @@ export function PlanContent({
                       <span className="program-index">{String(index + 1).padStart(2, "0")}</span>
                       <span className="program-exercise">
                         <span>
-                          {item.kind === "main" ? (
+                          {isAbsExercise(item) ? <em className="rotated-label">DAILY ABS</em> : item.kind === "main" ? (
                             <em className="anchor-label"><LockKeyhole size={10} /> ANCHOR</em>
                           ) : (
                             <em className="rotated-label"><Shuffle size={10} /> FLEX SLOT</em>
@@ -206,6 +221,8 @@ export function PlanContent({
 
         </aside>
       </div>
+      {editing && <PlanEditor key={day.databaseId} day={day} catalog={catalog} occupiedDays={plan.filter((item) => item.databaseId !== day.databaseId).map((item) => item.day)}
+        onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setSaved(true); router.refresh(); }} />}
     </>
   );
 }

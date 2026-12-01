@@ -1,5 +1,6 @@
 import { createClient } from "@/utils/supabase/server";
 import { normalizeWeightUnit, type WeightUnit } from "@/lib/units";
+import { cache } from "react";
 
 export type Viewer = {
   id: string;
@@ -11,7 +12,7 @@ export type Viewer = {
   units: WeightUnit;
 };
 
-export async function getViewer(): Promise<Viewer | null> {
+export const getIdentity = cache(async function getIdentity() {
   if (
     !process.env.NEXT_PUBLIC_SUPABASE_URL ||
     !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
@@ -32,6 +33,14 @@ export async function getViewer(): Promise<Viewer | null> {
     data.claims.user_metadata !== null
       ? (data.claims.user_metadata as Record<string, unknown>)
       : {};
+  return { id: userId, email, metadata };
+});
+
+export const getViewer = cache(async function getViewer(): Promise<Viewer | null> {
+  const identity = await getIdentity();
+  if (!identity) return null;
+  const { id: userId, email, metadata } = identity;
+  const supabase = await createClient();
 
   const [{ data: profile }, { data: preferences }] = await Promise.all([
     supabase
@@ -68,4 +77,4 @@ export async function getViewer(): Promise<Viewer | null> {
         : Number(profile.current_weight_kg),
     units: normalizeWeightUnit(preferences?.units),
   };
-}
+});

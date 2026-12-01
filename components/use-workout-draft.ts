@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { WorkoutDay } from "@/lib/types";
+import type { WeightUnit } from "@/lib/units";
 import { createWorkoutCloud } from "@/lib/workout-cloud";
 import { createWorkoutDraft, workoutStorageKey, WorkoutDraftStore, type DraftSnapshot } from "@/lib/workout-draft";
 
@@ -10,17 +11,23 @@ const stores = new Map<string, WorkoutDraftStore>();
 const serverSnapshot: DraftSnapshot = { draft: null, ready: false, saving: false, finishing: false, localError: false, error: "", restored: false };
 const getServerSnapshot = () => serverSnapshot;
 
-export function useWorkoutDraft(userId: string, workout: WorkoutDay) {
+export function useWorkoutDraft(userId: string, workout: WorkoutDay, unit: WeightUnit, activeSessionId?: string | null) {
   const [store] = useState(() => {
     const key = workoutStorageKey(userId, workout.databaseId ?? workout.key);
-    if (typeof window !== "undefined" && stores.has(key)) return stores.get(key)!;
+    const previous = typeof window !== "undefined" ? stores.get(key) : undefined;
+    const previousDraft = previous?.getSnapshot().draft;
+    if (previous && (!previousDraft || (!previousDraft.finishedAt && previousDraft.revision > 0))) return previous;
     const next = new WorkoutDraftStore({ key, storage: () => window.localStorage,
-      initial: () => createWorkoutDraft(userId, workout, crypto.randomUUID()),
-      cloud: createWorkoutCloud(userId, workout) });
+      initial: () => createWorkoutDraft(userId, workout, crypto.randomUUID(), Date.now(), unit),
+      cloud: createWorkoutCloud(userId, workout, activeSessionId) });
     if (typeof window !== "undefined") stores.set(key, next);
     return next;
   });
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, getServerSnapshot);
+  useEffect(() => {
+    // An active session keeps its snapshot; a future fresh session uses the newest edited plan.
+    store.setInitial(() => createWorkoutDraft(userId, workout, crypto.randomUUID(), Date.now(), unit));
+  }, [store, userId, workout, unit]);
   useEffect(() => {
     void store.initialize();
     const retry = () => { if (navigator.onLine) void store.sync().catch(() => {}); };

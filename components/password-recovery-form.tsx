@@ -57,9 +57,8 @@ export function PasswordRecoveryForm({
       return;
     }
 
-    setMessage({ type: "success", text: "Password updated. Opening your dashboard…" });
-    router.push("/dashboard");
-    router.refresh();
+    setMessage({ type: "success", text: "Password updated. Opening your tracker…" });
+    router.replace("/tracking");
   };
 
   return (

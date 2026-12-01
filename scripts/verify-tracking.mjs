@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import pg from "pg";
+
+const db = new pg.Client({ connectionString: process.env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 10_000 });
+const user = randomUUID();
+const query = (sql, params) => db.query(sql, params);
+
+try {
+  await db.connect();
+  await query("begin");
+  const migration = await readFile(new URL("../supabase/migrations/20261201_tracking.sql", import.meta.url), "utf8");
+  await query(migration.replace(/^begin;\s*/i, "").replace(/commit;\s*$/i, ""));
+  await query("insert into auth.users (id,email,raw_user_meta_data,raw_app_meta_data,aud,role,created_at,updated_at) values ($1,$2,'{}','{}','authenticated','authenticated',now(),now())", [user, `tracking.qa.${user}@example.com`]);
+  await query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: user, role: "authenticated" })]);
+  await query("set local role authenticated");
+  await query("select public.create_default_workout_plan()");
+  const original = (await query("select id from workout_days where user_id=$1 and day_of_week=1", [user])).rows[0].id;
+  const oldExercise = (await query("select exercise_id from workout_day_exercises where workout_day_id=$1 order by sort_order limit 1", [original])).rows[0].exercise_id;
+  const historic = randomUUID();
+  await query("insert into workout_sessions(id,user_id,workout_day_id,status) values ($1,$2,$3,'completed')", [historic, user, original]);
+  await query("insert into workout_sets(session_id,exercise_id,set_number,weight,reps,completed) values ($1,$2,1,30,10,true)", [historic, oldExercise]);
+
+  assert.equal((await query("select public.ensure_tracking_plan() as upgraded")).rows[0].upgraded, true);
+  assert.equal((await query("select public.ensure_tracking_plan() as upgraded")).rows[0].upgraded, false);
+  const days = (await query(`select d.id, d.title, d.day_of_week, array_agg(e.muscle_group order by w.sort_order) as muscles,
+    array_agg(e.slug order by w.sort_order) as slugs from workout_days d join workout_day_exercises w on w.workout_day_id=d.id
+    join exercises e on e.id=w.exercise_id where d.user_id=$1 group by d.id order by d.sort_order`, [user])).rows;
+  assert.deepEqual(days.map((day) => day.title), ["Push A", "Pull A", "Legs A", "Push B", "Pull B", "Legs B", "Core & Recovery"]);
+  assert.equal(days[0].id, original);
+  assert.equal((await query("select workout_day_id from workout_sessions where id=$1", [historic])).rows[0].workout_day_id, original);
+  assert.equal((await query("select count(*)::int n from workout_sets where session_id=$1", [historic])).rows[0].n, 1);
+  assert.ok(days.every((day) => day.muscles.filter((muscle) => muscle === "Core").length === 1));
+  assert.equal(new Set(days.map((day) => day.slugs.at(-1))).size, 7);
+  for (const muscle of ["Chest", "Back", "Legs", "Biceps"]) assert.equal(days.filter((day) => day.muscles.includes(muscle)).length, 2);
+  for (const day of days.filter((day) => day.muscles.includes("Biceps"))) assert.equal(day.muscles.filter((muscle) => muscle === "Biceps").length, 2);
+  await query("update workout_days set title='Custom push' where id=$1", [original]);
+  assert.equal((await query("select public.ensure_tracking_plan() as upgraded")).rows[0].upgraded, false);
+  assert.equal((await query("select public.ensure_tracking_plan(true) as upgraded")).rows[0].upgraded, true);
+  console.log("PASS weekly balance, seven distinct core moves, safe upgrades, and preserved workout history");
+
+  const { rows: [today] } = await query(`select (now() at time zone 'Asia/Kolkata')::date::text as date,
+    ((now() at time zone 'Asia/Kolkata')::date - 1)::text as yesterday,
+    ((now() at time zone 'Asia/Kolkata')::date + 1)::text as tomorrow`);
+  const log = async (date, kg) => (await query("select id, measured_on::text, weight_kg from public.log_body_weight($1,$2)", [date, kg])).rows[0];
+  const first = await log(today.date, 80.123);
+  assert.equal(first.weight_kg, "80.12300");
+  await query("update body_metrics set chest_cm=100.5,notes='Existing measurement' where id=$1", [first.id]);
+  const sameDay = await log(today.date, 79.95);
+  assert.equal(sameDay.id, first.id);
+  assert.equal(sameDay.weight_kg, "79.95000");
+  await log(today.yesterday, 90.25);
+  const weightRows = (await query("select weight_kg,chest_cm,notes from body_metrics where user_id=$1 order by measured_on desc", [user])).rows;
+  assert.deepEqual(weightRows, [{ weight_kg: "79.95000", chest_cm: "100.5", notes: "Existing measurement" }, { weight_kg: "90.25000", chest_cm: null, notes: null }]);
+  assert.equal((await query("select current_weight_kg from profiles where id=$1", [user])).rows[0].current_weight_kg, "79.95");
+  for (const [date, weight] of [[today.tomorrow, 70], [today.date, 0], [today.date, -1], [today.date, 1000], [today.date, "NaN"]]) {
+    await query("savepoint invalid_weight");
+    await assert.rejects(log(date, weight), { code: "22023" });
+    await query("rollback to savepoint invalid_weight");
+  }
+  console.log("PASS weight insert, decimal precision, same-day edits, backdating, measurement preservation, and invalid inputs");
+} catch (error) {
+  console.error("Tracking verification failed:", error.message);
+  process.exitCode = 1;
+} finally {
+  await query("rollback").catch(() => {});
+  await db.end();
+}

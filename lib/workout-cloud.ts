@@ -2,17 +2,24 @@ import { createClient } from "@/utils/supabase/client";
 import { createWorkoutDraft, parseWorkoutDraft, type WorkoutCloud, type WorkoutDraft } from "@/lib/workout-draft";
 import type { WorkoutDay } from "@/lib/types";
 
-export function createWorkoutCloud(userId: string, workout: WorkoutDay): WorkoutCloud {
+function saveError(error: { code?: string; message?: string }) {
+  if (error.code === "PGRST202") return new Error("Workout storage needs an update before it can sync. Your sets are saved on this device.");
+  if (error.code === "42501" || error.code === "PGRST301") return new Error("Your sign-in expired. Sign in again to sync your saved sets.");
+  return new Error(error.message || "Unable to reach workout storage. Your sets are saved on this device; retry when connected.");
+}
+
+export function createWorkoutCloud(userId: string, workout: WorkoutDay, activeSessionId?: string | null): WorkoutCloud {
   const client = () => createClient();
   return {
     async recover(local) {
-      if (local?.finishedAt) return local;
+      if (local?.finishedAt || (!local?.revision && activeSessionId === null)) return null;
       const supabase = client();
       let query = supabase.from("workout_sessions")
         .select("id,started_at,completed_at,status,notes,workout_sets(exercise_id,set_number,weight,reps,completed)")
         .eq("user_id", userId);
-      query = local
-        ? query.eq("id", local.sessionId)
+      const sessionId = (local?.revision ? local.sessionId : null) ?? activeSessionId;
+      query = sessionId
+        ? query.eq("id", sessionId)
         : query.eq("workout_day_id", workout.databaseId!).eq("status", "active").order("started_at", { ascending: false }).limit(1);
       const { data, error } = await query.abortSignal(AbortSignal.timeout(6000)).maybeSingle();
       if (error) throw error;
@@ -27,44 +34,25 @@ export function createWorkoutCloud(userId: string, workout: WorkoutDay): Workout
           weight: Number(row.weight), reps: row.reps, completed: row.completed };
       }
       return { ...draft, revision: Math.max(1, draft.revision), syncedRevision: Math.max(1, draft.revision),
-        finishedAt: data.status === "completed" ? Date.parse(data.completed_at) || Date.now() : null };
+        finishedAt: data.status === "completed" || data.status === "abandoned" ? Date.parse(data.completed_at) || Date.now() : null };
     },
     async save(draft) {
-      const supabase = client();
-      // A client-generated ID makes retries and rapid taps target the same session.
-      const { error: sessionError } = await supabase.from("workout_sessions").upsert({
-        id: draft.sessionId, user_id: userId, workout_day_id: workout.databaseId,
-        started_at: new Date(draft.startedAt).toISOString(), status: "active",
-      }, { onConflict: "id", ignoreDuplicates: true }).abortSignal(AbortSignal.timeout(10000));
-      if (sessionError) throw sessionError;
-      const { data: session, error: readError } = await supabase.from("workout_sessions")
-        .select("status").eq("id", draft.sessionId).eq("user_id", userId).abortSignal(AbortSignal.timeout(10000)).single();
-      if (readError) throw readError;
-      if (session.status !== "active") throw new Error("This workout has already ended. Refresh to view it.");
-      const rows = Object.values(draft.sets).flat().map((set) => ({
-        session_id: draft.sessionId, exercise_id: set.exerciseId, set_number: set.setNumber,
-        weight: set.weight, reps: set.reps, completed: set.completed,
-        rest_seconds: workout.exercises.find((exercise) => exercise.id === set.exerciseId)?.rest ?? 90,
-      }));
-      const { error: setsError } = await supabase.from("workout_sets").upsert(rows,
-        { onConflict: "session_id,exercise_id,set_number" }).abortSignal(AbortSignal.timeout(10000));
-      if (setsError) throw setsError;
-      const { data, error } = await supabase.from("workout_sessions")
-        .update({ notes: JSON.stringify({ ...draft, syncedRevision: draft.revision }) })
-        .eq("id", draft.sessionId).eq("user_id", userId).eq("status", "active")
-        .select("id").abortSignal(AbortSignal.timeout(10000)).single();
-      if (error || !data) throw error ?? new Error("Session could not be updated.");
+      // Session, sets, units, and draft metadata commit in one transaction.
+      const { error } = await client().rpc("save_workout_session", {
+        p_draft: { ...draft, syncedRevision: draft.revision },
+      }).abortSignal(AbortSignal.timeout(15000));
+      if (error) throw saveError(error);
     },
     async finish(draft: WorkoutDraft) {
-      const supabase = client();
-      const { data, error } = await supabase.from("workout_sessions").select("status")
-        .eq("id", draft.sessionId).eq("user_id", userId).abortSignal(AbortSignal.timeout(10000)).single();
-      if (error) throw error;
-      // Handles a lost completion response without completing the workout twice.
-      if (data.status === "completed") return;
-      const { error: finishError } = await supabase.rpc("finish_workout_session", { p_session_id: draft.sessionId })
+      const { error: finishError } = await client().rpc("finish_workout_session", { p_session_id: draft.sessionId })
         .abortSignal(AbortSignal.timeout(15000));
-      if (finishError) throw new Error("Could not finish the workout. Your sets are saved; please retry.");
+      if (finishError) throw saveError(finishError);
+    },
+    async abandon(draft) {
+      const { error } = await client().from("workout_sessions").update({ status: "abandoned" })
+        .eq("id", draft.sessionId).eq("user_id", userId).eq("status", "active")
+        .abortSignal(AbortSignal.timeout(10000));
+      if (error) throw saveError(error);
     },
   };
 }

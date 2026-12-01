@@ -1,18 +1,18 @@
 import type { Metadata, Viewport } from "next";
-import "./globals.css";
+import "./tracking.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "RepForge — Train with intent",
+    default: "RepForge — Training tracker",
     template: "%s · RepForge",
   },
   description:
-    "A premium, adaptive gym tracker for progressive overload, smart exercise variations, and focused coaching.",
+    "Weekly workouts, set logging, and weight tracking in one place.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#090b0a",
-  colorScheme: "dark light",
+  themeColor: "#f8f7f3",
+  colorScheme: "light",
   width: "device-width",
   initialScale: 1,
 };

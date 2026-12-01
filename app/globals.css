@@ -7550,6 +7550,65 @@ strong {
 }
 
 /* Focused workout logging: readable controls and room for persistent actions. */
+.exercise-log-tools { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.logging-context { flex-wrap: wrap; }
+.logging-context .workout-units button { justify-content: center; }
+.save-error { color: var(--orange); overflow-wrap: anywhere; }
+.workout-header-actions .text-link { min-height: 36px; font-size: 12px; }
+.side-link, .mobile-nav a, .mobile-drawer nav a { position: relative; }
+.navigation-pending { position: absolute; right: 8px; animation: navigation-spin .75s linear infinite; }
+@keyframes navigation-spin { to { transform: rotate(360deg); } }
+.route-loading { display: grid; gap: 18px; padding: clamp(20px, 4vw, 50px); }
+.loading-line, .loading-card { border-radius: 16px; background: var(--surface-elevated); animation: loading-pulse 1.2s ease-in-out infinite alternate; }
+.loading-line { height: 38px; width: 65%; }
+.loading-line.short { height: 14px; width: 45%; margin-bottom: 20px; }
+.loading-card { height: 230px; border: 1px solid var(--border); }
+.loading-card.compact { height: 130px; }
+@keyframes loading-pulse { to { opacity: .4; } }
+.plan-saved-note { display: flex; align-items: center; gap: 8px; color: var(--lime); margin-bottom: 18px; font-size: 13px; }
+.step-plan-note { color: var(--muted); font-size: 12px; line-height: 1.65; margin-top: 16px; }
+.plan-editor { position: fixed; inset: 0; margin: auto; max-height: calc(100dvh - 32px); width: min(720px, calc(100vw - 32px)); border: 1px solid var(--border-strong); border-radius: 20px; background: var(--surface-elevated); color: var(--text); padding: 0; box-shadow: var(--shadow-lg); overflow-y: auto; }
+.plan-editor::backdrop { background: rgb(0 0 0 / .75); backdrop-filter: blur(5px); }
+.plan-editor form { padding: 26px; }
+.plan-editor header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.plan-editor h2 { font-size: 26px; margin-top: 6px; }
+.plan-edit-intro { color: var(--muted); line-height: 1.65; font-size: 13px; margin: 14px 0 24px; }
+.plan-editor label { display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }
+.plan-editor input, .plan-editor select { min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; padding: 10px 12px; }
+.plan-editor select { text-overflow: ellipsis; }
+.plan-editor option { background: var(--surface); }
+.plan-edit-info { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border: 0; padding: 0; min-width: 0; }
+.plan-edit-title { grid-column: 1 / -1; }
+.plan-edit-exercise { border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; min-width: 0; }
+.plan-edit-exercise legend { font-size: 11px; padding: 0 6px; color: var(--muted); }
+.plan-edit-exercise.abs-slot { border-color: color-mix(in srgb, var(--lime) 40%, var(--border)); }
+.plan-edit-exercise-top { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: end; }
+.plan-edit-exercise-top label { min-width: 0; }
+.plan-edit-order { display: flex; gap: 4px; }
+.plan-edit-order .icon-button { min-width: 36px; width: 36px; min-height: 44px; }
+.plan-editor button:disabled { opacity: .45; cursor: not-allowed; }
+.plan-edit-dose { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin-top: 16px; }
+.plan-edit-section-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 28px 0 16px; }
+.plan-edit-section-title h3 { font-size: 16px; }
+.plan-edit-section-title span { font-size: 12px; color: var(--muted); }
+.plan-editor footer { display: flex; justify-content: flex-end; gap: 12px; padding: 18px 0 0; margin-top: 20px; border-top: 1px solid var(--border); position: sticky; bottom: -26px; background: var(--surface-elevated); padding-bottom: 20px; }
+.plan-edit-error { color: var(--orange); line-height: 1.6; font-size: 13px; margin-top: 18px; }
+@media (max-width: 600px) {
+  .plan-editor { max-height: calc(100dvh - 16px); width: calc(100vw - 16px); border-radius: 14px; }
+  .plan-editor form { padding: 18px; }
+  .plan-edit-exercise { padding: 12px; }
+  .plan-edit-exercise-top { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .plan-edit-order { justify-content: flex-end; }
+  .plan-edit-dose { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .plan-editor footer { bottom: -18px; }
+  .plan-editor footer .button { flex: 1; min-width: 0; }
+  .logging-context > span { flex-basis: 100%; }
+  .exercise-log-tools { width: 100%; justify-content: space-between; }
+  .mobile-nav .navigation-pending { top: 5px; right: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .navigation-pending, .loading-card, .loading-line { animation: none; }
+}
 :is(a, button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--lime);
   outline-offset: 3px;

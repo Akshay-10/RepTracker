@@ -10,13 +10,14 @@ import {
   Gauge,
   House,
   Menu,
+  LoaderCircle,
   Moon,
   Settings,
   Sun,
   UserRound,
   X,
 } from "lucide-react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -43,7 +44,13 @@ const mobileNavigation = [
 
 function isCurrent(pathname: string, href: string) {
   if (href === "/dashboard") return pathname === href;
+  if (href === "/workout/today") return pathname.startsWith("/workout/");
   return pathname.startsWith(href);
+}
+
+function NavigationPending() {
+  const { pending } = useLinkStatus();
+  return pending ? <LoaderCircle size={14} className="navigation-pending" aria-label="Loading" /> : null;
 }
 
 export function AppShell({
@@ -91,10 +98,12 @@ export function AppShell({
             <Link
               className={`side-link ${isCurrent(pathname, item.href) ? "active" : ""}`}
               href={item.href}
+              aria-current={isCurrent(pathname, item.href) ? "page" : undefined}
               key={item.href}
             >
               <item.icon size={18} strokeWidth={1.8} />
               <span>{item.label}</span>
+              <NavigationPending />
             </Link>
           ))}
           <span className="side-label side-label-spaced">INSIGHTS</span>
@@ -102,10 +111,12 @@ export function AppShell({
             <Link
               className={`side-link ${isCurrent(pathname, item.href) ? "active" : ""}`}
               href={item.href}
+              aria-current={isCurrent(pathname, item.href) ? "page" : undefined}
               key={item.href}
             >
               <item.icon size={18} strokeWidth={1.8} />
               <span>{item.label}</span>
+              <NavigationPending />
             </Link>
           ))}
           <span className="side-label side-label-spaced">ACCOUNT</span>
@@ -113,10 +124,12 @@ export function AppShell({
             <Link
               className={`side-link ${isCurrent(pathname, item.href) ? "active" : ""}`}
               href={item.href}
+              aria-current={isCurrent(pathname, item.href) ? "page" : undefined}
               key={item.href}
             >
               <item.icon size={18} strokeWidth={1.8} />
               <span>{item.label}</span>
+              <NavigationPending />
             </Link>
           ))}
         </nav>
@@ -173,15 +186,9 @@ export function AppShell({
           </div>
         </header>
 
-        <motion.main
-          className="app-main"
-          key={pathname}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
-        >
+        <main className="app-main">
           {children}
-        </motion.main>
+        </main>
       </div>
 
       <nav className="mobile-nav" aria-label="Mobile navigation">
@@ -189,10 +196,12 @@ export function AppShell({
           <Link
             className={isCurrent(pathname, item.href) ? "active" : ""}
             href={item.href}
+            aria-current={isCurrent(pathname, item.href) ? "page" : undefined}
             key={item.href}
           >
             <item.icon size={20} strokeWidth={1.9} />
             <span>{item.label}</span>
+            <NavigationPending />
           </Link>
         ))}
       </nav>
@@ -230,11 +239,13 @@ export function AppShell({
                   <Link
                     className={isCurrent(pathname, item.href) ? "active" : ""}
                     href={item.href}
+                    aria-current={isCurrent(pathname, item.href) ? "page" : undefined}
                     onClick={() => setMenuOpen(false)}
                     key={item.href}
                   >
                     <item.icon size={19} />
                     {item.label}
+                    <NavigationPending />
                   </Link>
                 ))}
               </nav>

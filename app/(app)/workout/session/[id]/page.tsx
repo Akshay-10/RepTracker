@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { WorkoutExperience } from "@/components/workout-experience";
-import { getViewer } from "@/lib/auth";
+import { getIdentity } from "@/lib/auth";
 import { getLiveSnapshot } from "@/lib/live-data";
 import { redirect } from "next/navigation";
 
@@ -13,12 +13,12 @@ export default async function WorkoutSessionPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const viewer = await getViewer();
+  const viewer = await getIdentity();
   if (!viewer) redirect("/login");
   const { id } = await params;
-  const data = await getLiveSnapshot(viewer.id);
+  const data = await getLiveSnapshot(viewer.id, "training");
   const workout =
-    data.plan.find((day) => day.databaseId === id) ?? data.todayWorkout;
+    data.plan.find((day) => day.databaseId === id);
   if (!workout) redirect("/plan");
   return (
     <WorkoutExperience

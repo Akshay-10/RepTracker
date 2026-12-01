@@ -250,9 +250,10 @@ export function OnboardingFlow({ initialName }: { initialName: string }) {
                     <span><strong>WED</strong><small>Shoulders<br />+ Arms</small></span>
                     <span><strong>THU</strong><small>Chest<br />+ Back</small></span>
                     <span><strong>FRI</strong><small>Upper<br />Volume</small></span>
-                    <span><strong>SAT</strong><small>Legs<br />+ Abs</small></span>
+                    <span><strong>SAT</strong><small>Legs</small></span>
                     <span className="rest"><strong>SUN</strong><small>Rest +<br />recover</small></span>
                   </div>
+                  <p className="step-plan-note">Every training day includes one abs finisher alongside up to five main exercises. You can edit each workout in your plan.</p>
                 </>
               )}
 

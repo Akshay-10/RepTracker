@@ -91,6 +91,16 @@ function FinishConfirmation({ completed, total, saving, onCancel, onConfirm }: {
   </dialog>;
 }
 
+function RestartConfirmation({ saving, onCancel, onConfirm }: { saving: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return <dialog ref={dialog} className="finish-dialog" aria-labelledby="restart-title" onCancel={(event) => { event.preventDefault(); if (!saving) onCancel(); }}>
+    <h2 id="restart-title">Start a fresh session?</h2>
+    <p>This session will be kept as unfinished. Your new session starts with all sets unchecked and a new timer.</p>
+    <div><button className="button button-secondary" disabled={saving} onClick={onCancel}>Keep training</button><button className="button button-primary" disabled={saving} onClick={onConfirm}>{saving ? "Starting…" : "Start fresh"}</button></div>
+  </dialog>;
+}
+
 function secondsLabel(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
@@ -292,6 +302,7 @@ function ExerciseCard({
   sets,
   selectedVariant,
   weightUnit,
+  onUnitChange,
   defaultOpen,
   onSetChange,
   onComplete,
@@ -303,6 +314,7 @@ function ExerciseCard({
   sets: LoggedSet[];
   selectedVariant?: ExerciseVariant;
   weightUnit: WeightUnit;
+  onUnitChange: (unit: WeightUnit) => void;
   defaultOpen: boolean;
   onSetChange: (setNumber: number, field: "weight" | "reps", value: number) => void;
   onComplete: (setNumber: number) => void;
@@ -363,7 +375,12 @@ function ExerciseCard({
           >
             <div className="logging-context">
               <span>Target <strong>{exercise.repMin}–{exercise.repMax} reps</strong> · {secondsLabel(exercise.rest)} rest</span>
-              <button onClick={onOpenVariations}><ArrowLeftRight size={15} /> Swap</button>
+              <div className="exercise-log-tools">
+                <div className="workout-units" role="group" aria-label={`${displayName} weight unit`}>
+                  {(["kg", "lb"] as const).map((value) => <button key={value} aria-pressed={weightUnit === value} onClick={() => onUnitChange(value)}>{value === "lb" ? "lbs" : "kg"}</button>)}
+                </div>
+                <button onClick={onOpenVariations}><ArrowLeftRight size={15} /> Swap</button>
+              </div>
             </div>
             <p className="last-performance">Recent best set: <strong>{formatPreviousBest(exercise.previousBest, weightUnit)}</strong></p>
 
@@ -475,7 +492,7 @@ function ExerciseCard({
 
 export function WorkoutExperience({
   userId,
-  workout,
+  workout: plannedWorkout,
   variationMode,
   avoidedExercises,
   equipment,
@@ -500,13 +517,15 @@ export function WorkoutExperience({
     const start = new Date(now.getFullYear(), 0, 1);
     return Math.max(1, Math.ceil((now.getTime() - start.getTime()) / 604_800_000));
   });
-  const { draft, ready, saving, finishing, localError, error, restored, store } = useWorkoutDraft(userId, workout);
+  const { draft, ready, saving, finishing, localError, error, restored, store } = useWorkoutDraft(userId, plannedWorkout, weightUnit);
+  const workout = draft?.workout ?? plannedWorkout;
   const [variationExercise, setVariationExercise] = useState<WorkoutExercise | null>(null);
   const [warmupOpen, setWarmupOpen] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
+  const [confirmRestart, setConfirmRestart] = useState(false);
   const [syncError, setSyncError] = useState("");
   const [now, setNow] = useState(() => Date.now());
-  const [unit, setUnit] = useState(weightUnit);
+  const unit = weightUnit;
   const lastCue = useRef<number | null>(null);
   const loggedSets = draft?.sets ?? {};
   const selectedVariants = draft?.variants ?? {};
@@ -532,8 +551,9 @@ export function WorkoutExperience({
 
   const setValue = (exerciseId: string, setNumber: number, field: "weight" | "reps", value: number) => {
     if (!Number.isFinite(value)) return;
+    const unit = draft?.units[exerciseId] ?? weightUnit;
     const nextValue = field === "weight"
-      ? Math.min(99999, Number(unitToKg(Math.max(0, value), unit).toFixed(2)))
+      ? Math.min(99999, Number(unitToKg(Math.max(0, value), unit).toFixed(5)))
       : Math.min(1000, Math.max(0, Math.round(value)));
     store.update((current) => ({ ...current, sets: { ...current.sets,
       [exerciseId]: current.sets[exerciseId].map((set) => set.setNumber === setNumber
@@ -714,6 +734,8 @@ export function WorkoutExperience({
           <div className="workout-header-actions">
             <span><Clock3 size={15} /> {secondsLabel(elapsed)} elapsed</span>
             <span><Dumbbell size={15} /> {workout.exercises.length} movements</span>
+            <Link className="text-link" href={`/plan?day=${plannedWorkout.databaseId}&edit=1`}>Edit future workouts</Link>
+            <button className="text-link" disabled={finishing} onClick={() => setConfirmRestart(true)}>Start fresh</button>
           </div>
         </div>
         <div className="workout-progress-row">
@@ -737,11 +759,9 @@ export function WorkoutExperience({
             : dirty ? "Saved on this device" : draft.revision > 0 ? "All changes saved" : "Your sets save automatically"}
         </span>
         {(error || dirty) && <button disabled={saving} onClick={() => void store.sync().catch(() => {})}>Retry sync</button>}
-        <div className="workout-units" aria-label="Weight unit">
-          {(["kg", "lb"] as const).map((value) => <button key={value} aria-pressed={unit === value} onClick={() => setUnit(value)}>{value === "lb" ? "lbs" : "kg"}</button>)}
-        </div>
       </div>
-      {restored && draft.revision > 0 && <p className="resume-note">Session restored · continue from your last set.</p>}
+      {error && <p className="resume-note save-error" role="alert">{error}</p>}
+      {restored && draft.revision > 0 && <p className="resume-note">Session restored from {new Date(draft.startedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · continue from your last set, or start fresh.</p>}
       {includeWarmup && <section className={`warmup-card ${warmupDone ? "done" : ""}`}>
         <button className="warmup-heading" aria-expanded={warmupOpen} onClick={() => setWarmupOpen(!warmupOpen)}>
           <span className="warmup-icon"><Flame size={18} /></span>
@@ -791,7 +811,8 @@ export function WorkoutExperience({
             index={index}
             sets={loggedSets[exercise.id] ?? []}
             selectedVariant={selectedVariants[exercise.id]}
-            weightUnit={unit}
+            weightUnit={draft.units[exercise.id] ?? weightUnit}
+            onUnitChange={(nextUnit) => store.update((current) => ({ ...current, units: { ...current.units, [exercise.id]: nextUnit } }))}
             defaultOpen={index === Math.max(0, workout.exercises.findIndex((item) => loggedSets[item.id]?.some((set) => !set.completed)))}
             onSetChange={(setNumber, field, value) =>
               setValue(exercise.id, setNumber, field, value)
@@ -821,6 +842,8 @@ export function WorkoutExperience({
 
       {confirmFinish && <FinishConfirmation completed={completeSets} total={totalSets} saving={finishing}
         onCancel={() => setConfirmFinish(false)} onConfirm={() => void finishWorkout()} />}
+      {confirmRestart && <RestartConfirmation saving={finishing} onCancel={() => setConfirmRestart(false)}
+        onConfirm={() => { void store.restart().then(() => { setConfirmRestart(false); setNow(Date.now()); router.refresh(); }).catch(() => setConfirmRestart(false)); }} />}
 
       <AnimatePresence>
         {draft.rest.total > 0 && (

@@ -10,7 +10,8 @@ import { workoutStorageKey, type WorkoutDraft } from "@/lib/workout-draft";
 function subscribe(listener: () => void) {
   window.addEventListener("storage", listener);
   window.addEventListener("focus", listener);
-  return () => { window.removeEventListener("storage", listener); window.removeEventListener("focus", listener); };
+  window.addEventListener("repforge:workout-change", listener);
+  return () => { window.removeEventListener("storage", listener); window.removeEventListener("focus", listener); window.removeEventListener("repforge:workout-change", listener); };
 }
 
 export function ResumeWorkout({ userId, plan, active }: { userId: string; plan: WorkoutDay[]; active: LiveSnapshot["activeWorkout"] }) {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { BodyTracker } from "@/components/body-tracker";
-import { getViewer } from "@/lib/auth";
+import { getIdentity } from "@/lib/auth";
 import { getLiveSnapshot } from "@/lib/live-data";
 import { redirect } from "next/navigation";
 
@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 export default async function BodyPage() {
-  const viewer = await getViewer();
+  const viewer = await getIdentity();
   if (!viewer) redirect("/login");
   const data = await getLiveSnapshot(viewer.id);
   return (

@@ -1,6 +1,7 @@
 import type { WorkoutDay, WorkoutExercise } from "@/lib/types";
 import { createClient } from "@/utils/supabase/server";
 import { normalizeWeightUnit, type WeightUnit } from "@/lib/units";
+import { cache } from "react";
 
 type DbVariant = {
   id: string;
@@ -288,6 +289,7 @@ function mapWorkoutDay(
           slotId: item.slot_id ?? undefined,
           name: source.name,
           target: source.target_muscle,
+          muscleGroup: source.muscle_group,
           secondary: source.secondary_muscles ?? [],
           movement: source.movement_pattern,
           focus: source.angle_focus || source.target_muscle,
@@ -401,10 +403,12 @@ function calculateStreak(
   return streak;
 }
 
-export async function getLiveSnapshot(userId: string): Promise<LiveSnapshot> {
+export const getLiveSnapshot = cache(async function getLiveSnapshot(userId: string, scope: "full" | "training" = "full"): Promise<LiveSnapshot> {
   const supabase = await createClient();
   const now = new Date();
-  const historyStart = addDays(now, -180).toISOString();
+  const historyStart = addDays(now, scope === "training" ? -60 : -180).toISOString();
+  const full = scope === "full";
+  const empty = () => Promise.resolve({ data: null, error: null, count: null });
   const currentWeekStart = startOfWeek(now);
   const currentWeekKey = dateKey(currentWeekStart);
 
@@ -452,44 +456,44 @@ export async function getLiveSnapshot(userId: string): Promise<LiveSnapshot> {
       )
       .eq("user_id", userId)
       .gte("started_at", historyStart)
-      .order("started_at", { ascending: false }),
-    supabase
+      .order("started_at", { ascending: false }).limit(full ? 500 : 20),
+    full ? supabase
       .from("workout_sessions")
       .select("*", { count: "exact", head: true })
       .eq("user_id", userId)
-      .eq("status", "completed"),
-    supabase
+      .eq("status", "completed") : empty(),
+    full ? supabase
       .from("body_metrics")
       .select("*")
       .eq("user_id", userId)
       .order("measured_on", { ascending: false })
-      .limit(24),
-    supabase
+      .limit(24) : empty(),
+    full ? supabase
       .from("personal_records")
       .select(
         "id,record_type,weight,reps,estimated_1rm,achieved_at,exercises(name,muscle_group)",
       )
       .eq("user_id", userId)
       .order("achieved_at", { ascending: false })
-      .limit(50),
-    supabase
+      .limit(50) : empty(),
+    full ? supabase
       .from("personal_records")
       .select("*", { count: "exact", head: true })
-      .eq("user_id", userId),
-    supabase
+      .eq("user_id", userId) : empty(),
+    full ? supabase
       .from("personal_records")
       .select("*", { count: "exact", head: true })
       .eq("user_id", userId)
-      .gte("achieved_at", addDays(now, -42).toISOString()),
-    supabase
+      .gte("achieved_at", addDays(now, -42).toISOString()) : empty(),
+    full ? supabase
       .from("ai_recommendations")
       .select("output_json,created_at")
       .eq("user_id", userId)
       .gt("expires_at", now.toISOString())
       .order("created_at", { ascending: false })
       .limit(1)
-      .maybeSingle(),
-    supabase
+      .maybeSingle() : empty(),
+    full ? supabase
       .from("ai_usage_logs")
       .select("input_tokens,output_tokens,cache_hit,created_at")
       .eq("user_id", userId)
@@ -497,7 +501,7 @@ export async function getLiveSnapshot(userId: string): Promise<LiveSnapshot> {
         "created_at",
         new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
       )
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false }) : empty(),
   ]);
 
   const setupRequired = Boolean(
@@ -505,6 +509,9 @@ export async function getLiveSnapshot(userId: string): Promise<LiveSnapshot> {
       (profileResult.error.code === "42P01" ||
         profileResult.error.message.toLowerCase().includes("schema cache")),
   );
+  if (!setupRequired && (planResult.error || sessionsResult.error || preferencesResult.error)) {
+    throw new Error("Your training data could not be loaded. Please try again.");
+  }
   const profile = profileResult.data;
   const preferences = preferencesResult.data;
   const sessions = (sessionsResult.data ?? []) as unknown as DbSession[];
@@ -788,7 +795,7 @@ export async function getLiveSnapshot(userId: string): Promise<LiveSnapshot> {
       lastCall: aiUsageResult.data?.[0]?.created_at ?? null,
     },
   };
-}
+});
 
 export type LiveLibraryExercise = WorkoutExercise & {
   day: string;
@@ -816,6 +823,7 @@ export async function getExerciseCatalog(): Promise<LiveLibraryExercise[]> {
     id: source.id,
     name: source.name,
     target: source.target_muscle,
+    muscleGroup: source.muscle_group,
     secondary: source.secondary_muscles ?? [],
     movement: source.movement_pattern,
     focus: source.angle_focus || source.target_muscle,

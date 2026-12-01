@@ -40,7 +40,7 @@ export function displayLoadInput(valueKg: number, unit: WeightUnit) {
   const value = kgToUnit(valueKg, unit);
   if (!Number.isFinite(value)) return "0";
   if (value === 0) return "0";
-  return Number(value.toFixed(unit === "lb" ? 1 : 2)).toString();
+  return Number(value.toFixed(2)).toString();
 }
 
 export function displayVolume(valueKg: number, unit: WeightUnit) {

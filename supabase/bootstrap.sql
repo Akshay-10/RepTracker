@@ -114,17 +114,26 @@ declare
   v_slot_id uuid;
   v_exercise_id uuid;
   v_item jsonb;
+  v_core jsonb;
+  v_order integer := 0;
 begin
+  select value into v_core from jsonb_array_elements(p_items) where lower(value->>'muscle') in ('core','abs','abdominals') limit 1;
+  select coalesce(jsonb_agg(item.value order by item.ordinality),'[]'::jsonb) into p_items from (
+    select value,ordinality from jsonb_array_elements(p_items) with ordinality
+    where lower(value->>'muscle') not in ('core','abs','abdominals') order by ordinality limit 5
+  ) item;
+  p_items := p_items || jsonb_build_array(coalesce(v_core,'{"slug":"hanging-knee-raise","slot":"Daily abs","muscle":"Core","movement":"Spinal flexion","angle":"Abs","priority":"isolation","sets":3,"min":10,"max":15,"rest":45,"reason":"One abs finisher on every training day."}'::jsonb));
   insert into public.workout_days (
     user_id, day_of_week, title, muscle_groups, estimated_duration,
     sort_order, block_type, active
   ) values (
-    p_user_id, p_day_of_week, p_title, p_muscle_groups, p_duration,
+    p_user_id, p_day_of_week, replace(p_title,'Legs + Abs','Legs'), array_append(array_remove(p_muscle_groups,'Core'),'Core'), p_duration,
     p_day_of_week, 'hypertrophy', true
   ) returning id into v_day_id;
 
   for v_item in select value from jsonb_array_elements(p_items)
   loop
+    v_order := v_order + 1;
     select id into v_exercise_id
     from public.exercises
     where slug = v_item ->> 'slug';
@@ -147,7 +156,7 @@ begin
       (v_item ->> 'min')::smallint,
       (v_item ->> 'max')::smallint,
       (v_item ->> 'rest')::smallint,
-      (v_item ->> 'order')::smallint
+      v_order
     ) returning id into v_slot_id;
 
     insert into public.workout_day_exercises (
@@ -157,7 +166,7 @@ begin
       v_day_id,
       v_slot_id,
       v_exercise_id,
-      (v_item ->> 'order')::smallint,
+      v_order,
       (v_item ->> 'sets')::smallint,
       (v_item ->> 'min')::smallint,
       (v_item ->> 'max')::smallint,
@@ -277,7 +286,7 @@ begin
     completed_at = now(),
     duration_minutes = greatest(
       1,
-      round(extract(epoch from (now() - started_at)) / 60)::smallint
+      least(360, round(extract(epoch from (now() - started_at)) / 60))::smallint
     )
   where id = p_session_id and user_id = v_user_id;
 

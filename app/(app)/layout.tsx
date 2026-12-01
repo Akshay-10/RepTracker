@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/app-shell";
 import { getViewer } from "@/lib/auth";
 import { redirect } from "next/navigation";
+import "../globals.css";
 
 export default async function ProductLayout({
   children,

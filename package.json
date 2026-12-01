@@ -8,7 +8,10 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "db:migrate": "node --env-file=.env scripts/migrate.mjs",
+    "test:db": "node --env-file=.env scripts/verify-workout-flows.mjs && node --env-file=.env scripts/verify-tracking.mjs",
+    "test:e2e": "node --env-file=.env node_modules/@playwright/test/cli.js test"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",
@@ -21,12 +24,15 @@
     "recharts": "3.9.2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@tailwindcss/postcss": "4.1.18",
     "@types/node": "24.10.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "eslint": "9.39.2",
     "eslint-config-next": "16.2.10",
+    "pg": "^8.23.1",
     "tailwindcss": "4.1.18",
     "typescript": "5.9.3"
   },

@@ -44,7 +44,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
           password,
           options: {
             data: { name },
-            emailRedirectTo: getAuthCallbackUrl("/onboarding"),
+            emailRedirectTo: getAuthCallbackUrl("/tracking"),
           },
         });
         if (error) throw error;
@@ -52,22 +52,21 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         if (!data.session) {
           setMessage({
             type: "success",
-            text: "Check your email to confirm your account, then continue onboarding.",
+            text: "Check your email to confirm your account, then sign in.",
           });
           return;
         }
 
-        router.push("/onboarding");
+        router.replace("/tracking");
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email,
           password,
         });
         if (error) throw error;
-        router.push("/dashboard");
+        router.replace("/tracking");
       }
 
-      router.refresh();
     } catch (error) {
       setMessage({
         type: "error",
@@ -85,7 +84,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: getAuthCallbackUrl("/dashboard"),
+        redirectTo: getAuthCallbackUrl("/tracking"),
       },
     });
     if (error) {
@@ -119,11 +118,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       <div className="auth-options">
         {mode === "login" ? (
           <>
-            <span>Secure session persistence is enabled.</span>
             <Link href="/forgot-password">Forgot password?</Link>
           </>
         ) : (
-          <span>By continuing, you agree to store your training data securely.</span>
+          null
         )}
       </div>
       {message && (

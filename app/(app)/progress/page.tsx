@@ -15,7 +15,7 @@ import {
   WeightChart,
 } from "@/components/charts";
 import { EmptyState, PageHeading, Panel, PanelHeader, StatCard } from "@/components/ui";
-import { getViewer } from "@/lib/auth";
+import { getIdentity } from "@/lib/auth";
 import { getLiveSnapshot } from "@/lib/live-data";
 import {
   convertVolumePoint,
@@ -30,7 +30,7 @@ export const metadata: Metadata = {
 };
 
 export default async function ProgressPage() {
-  const viewer = await getViewer();
+  const viewer = await getIdentity();
   if (!viewer) redirect("/login");
   const data = await getLiveSnapshot(viewer.id);
   const unit = data.preferences.units;

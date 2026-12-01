@@ -1,4 +1,5 @@
 import type { ExerciseVariant, LoggedSet, WorkoutDay } from "./types";
+import type { WeightUnit } from "./units";
 
 export type RestState = { endsAt: number | null; remaining: number; total: number };
 export type WorkoutDraft = {
@@ -11,6 +12,8 @@ export type WorkoutDraft = {
   revision: number;
   syncedRevision: number;
   sets: Record<string, LoggedSet[]>;
+  units: Record<string, WeightUnit>;
+  workout?: WorkoutDay;
   variants: Record<string, ExerciseVariant>;
   warmupDone: boolean;
   rest: RestState;
@@ -22,6 +25,7 @@ export type WorkoutCloud = {
   recover: (local: WorkoutDraft | null) => Promise<WorkoutDraft | null>;
   save: (draft: WorkoutDraft) => Promise<void>;
   finish: (draft: WorkoutDraft) => Promise<void>;
+  abandon?: (draft: WorkoutDraft) => Promise<void>;
 };
 export type DraftSnapshot = {
   draft: WorkoutDraft | null;
@@ -37,10 +41,11 @@ export function workoutStorageKey(userId: string, workoutId: string) {
   return `repforge:workout:v2:${userId}:${workoutId}`;
 }
 
-export function createWorkoutDraft(userId: string, workout: WorkoutDay, sessionId: string, now = Date.now()): WorkoutDraft {
+export function createWorkoutDraft(userId: string, workout: WorkoutDay, sessionId: string, now = Date.now(), unit: WeightUnit = "kg"): WorkoutDraft {
   return {
     version: 2, userId, workoutId: workout.databaseId ?? workout.key, sessionId,
     startedAt: now, updatedAt: now, revision: 0, syncedRevision: 0,
+    workout, units: Object.fromEntries(workout.exercises.map((exercise) => [exercise.id, unit])),
     sets: Object.fromEntries(workout.exercises.map((exercise) => [exercise.id,
       Array.from({ length: exercise.sets }, (_, index) => ({
         exerciseId: exercise.id, setNumber: index + 1, weight: exercise.lastWeight,
@@ -72,7 +77,14 @@ export function parseWorkoutDraft(raw: string | null, initial: WorkoutDraft): Wo
       !finite(value.rest.remaining) || !finite(value.rest.total) ||
       (value.rest.endsAt !== null && !finite(value.rest.endsAt)) ||
       (value.finishedAt !== null && !finite(value.finishedAt))) return null;
-    const sets = { ...initial.sets };
+    // Keep a session's original exercises when its future plan is edited.
+    const savedWorkout = value.workout;
+    const workout = savedWorkout && (savedWorkout.databaseId ?? savedWorkout.key) === initial.workoutId &&
+      Array.isArray(savedWorkout.exercises) && savedWorkout.exercises.length > 0 &&
+      savedWorkout.exercises.every((exercise) => typeof exercise.id === "string" && Number.isInteger(exercise.sets) && exercise.sets > 0 && exercise.sets <= 10)
+      ? savedWorkout : initial.workout;
+    const defaults = workout ? createWorkoutDraft(initial.userId, workout, initial.sessionId, initial.startedAt) : initial;
+    const sets = { ...defaults.sets };
     for (const [id, defaults] of Object.entries(sets)) {
       const saved = value.sets[id];
       if (!Array.isArray(saved)) continue;
@@ -85,8 +97,9 @@ export function parseWorkoutDraft(raw: string | null, initial: WorkoutDraft): Wo
       });
     }
     const variants = Object.fromEntries(Object.entries(value.variants ?? {}).filter(([id, variant]) =>
-      id in initial.sets && variant && typeof variant.name === "string" && typeof variant.equipment === "string"));
-    return { ...value, sets, variants, warmupDone: value.warmupDone === true };
+      id in sets && variant && typeof variant.name === "string" && typeof variant.equipment === "string"));
+    const units = Object.fromEntries(Object.keys(sets).map((id) => [id, value.units?.[id] === "lb" ? "lb" : value.units?.[id] === "kg" ? "kg" : initial.units[id] ?? "kg"]));
+    return { ...value, sets, variants, workout, units, warmupDone: value.warmupDone === true };
   } catch { return null; }
 }
 
@@ -109,6 +122,7 @@ export class WorkoutDraftStore {
   }
 
   getSnapshot = () => this.state;
+  setInitial = (initial: () => WorkoutDraft) => { this.initial = initial; };
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private publish(update: Partial<DraftSnapshot>) {
     this.state = { ...this.state, ...update };
@@ -117,6 +131,7 @@ export class WorkoutDraftStore {
   private backup(draft: WorkoutDraft) {
     try {
       this.storage().setItem(this.key, JSON.stringify(draft));
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("repforge:workout-change"));
       this.publish({ localError: false });
     } catch { this.publish({ localError: true }); }
   }
@@ -143,7 +158,11 @@ export class WorkoutDraftStore {
       }
     }
     catch { this.publish({ localError: true }); }
-    let draft = local ?? initial;
+    // Reset entries retain unit preferences, but a later tap starts with today's
+    // plan, substitutions, previous loads, and a new session ID and timestamp.
+    const empty = local?.revision === 0 && !local.finishedAt ? local : null;
+    if (empty) local = null;
+    let draft = empty ? { ...initial, units: Object.fromEntries(Object.keys(initial.sets).map((id) => [id, empty.units[id] ?? initial.units[id]])) } : local ?? initial;
     try {
       const remote = await this.cloud.recover(local);
       if (remote) {
@@ -153,6 +172,12 @@ export class WorkoutDraftStore {
       }
     } catch {
       this.publish({ error: "Cloud unavailable. Changes will retry automatically when you reconnect." });
+    }
+    // Completed/abandoned sessions are history, never the next workout's draft.
+    if (draft.finishedAt) {
+      draft = { ...initial, units: Object.fromEntries(Object.keys(initial.sets).map((id) => [id, draft.units[id] ?? initial.units[id]])) };
+      this.backup(draft);
+      local = null;
     }
     // Never write the empty defaults during restoration.
     if (local || draft.revision > 0 || draft.finishedAt) this.backup(draft);
@@ -192,9 +217,10 @@ export class WorkoutDraftStore {
         this.backup(next);
         this.publish({ draft: next });
       }
-    } catch {
-      this.publish({ error: "Cloud save pending. Check your connection and retry." });
-      throw new Error("Your workout is not fully synced yet. Please retry before finishing.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Cloud save pending. Check your connection and retry.";
+      this.publish({ error: message });
+      throw new Error(message);
     } finally { this.publish({ saving: false }); }
   }
 
@@ -217,8 +243,25 @@ export class WorkoutDraftStore {
 
   startAnother = () => {
     if (!this.state.draft?.finishedAt) return;
-    const draft = this.initial();
+    const initial = this.initial();
+    const draft = { ...initial, units: Object.fromEntries(Object.keys(initial.sets).map((id) => [id, this.state.draft!.units[id] ?? initial.units[id]])) };
     this.backup(draft);
     this.publish({ draft, restored: false, error: "" });
+  };
+
+  restart = async () => {
+    if (!this.state.ready || !this.state.draft || this.state.finishing) return;
+    this.publish({ finishing: true, error: "" });
+    try {
+      await this.sync();
+      if (this.state.draft.revision > 0) await this.cloud.abandon?.(this.state.draft);
+      const initial = this.initial();
+      const draft = { ...initial, units: Object.fromEntries(Object.keys(initial.sets).map((id) => [id, this.state.draft!.units[id] ?? initial.units[id]])) };
+      this.backup(draft);
+      this.publish({ draft, restored: false, error: "" });
+    } catch (error) {
+      this.publish({ error: error instanceof Error ? error.message : "Could not start a fresh session. Your sets are still saved." });
+      throw error;
+    } finally { this.publish({ finishing: false }); }
   };
 }

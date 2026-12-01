@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { WorkoutExperience } from "@/components/workout-experience";
-import { getViewer } from "@/lib/auth";
+import { getIdentity } from "@/lib/auth";
 import { getLiveSnapshot } from "@/lib/live-data";
 import { redirect } from "next/navigation";
 import { EmptyState, Panel } from "@/components/ui";
@@ -10,9 +10,9 @@ export const metadata: Metadata = {
 };
 
 export default async function TodayWorkoutPage() {
-  const viewer = await getViewer();
+  const viewer = await getIdentity();
   if (!viewer) redirect("/login");
-  const data = await getLiveSnapshot(viewer.id);
+  const data = await getLiveSnapshot(viewer.id, "training");
   if (!data.todayWorkout) {
     return (
       <Panel>
