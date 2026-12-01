@@ -44,17 +44,22 @@ test("weekly workouts swap actual exercises, save offline drafts, and open fresh
   await expect(calendar.getByRole("button")).toHaveCount(7);
   await expect(page.getByText("Biceps 3 days", { exact: true })).toBeVisible();
   await expect(page.getByText("Chest 2 days", { exact: true })).toBeVisible();
-  for (const day of ["Monday, Push Strength", "Tuesday, Pull Strength", "Wednesday, Quad Focus", "Thursday, Push + Biceps", "Friday, Glutes & Hamstrings", "Saturday, Pull Volume"]) {
+  await expect(page.getByText("Legs 1 day", { exact: true })).toBeVisible();
+  for (const day of ["Monday, Push Strength + Biceps", "Tuesday, Core Recovery", "Wednesday, Pull Strength", "Thursday, Push Volume", "Friday, Pull Volume", "Saturday, Legs"]) {
     await calendar.getByRole("button", { name: day, exact: true }).click();
     await expect(page.locator(".track-core-exercise")).toHaveCount(1);
   }
-  await calendar.getByRole("button", { name: "Thursday, Push + Biceps", exact: true }).click();
+  await expect(page.locator(".track-movement-name").getByText("Hack Squat", { exact: true })).toBeVisible();
+  await expect(page.locator(".track-movement-name").getByText("Romanian Deadlift", { exact: true })).toBeVisible();
+  await calendar.getByRole("button", { name: "Tuesday, Core Recovery", exact: true }).click();
+  await expect(page.locator(".track-movements li")).toHaveCount(1);
+  await calendar.getByRole("button", { name: "Monday, Push Strength + Biceps", exact: true }).click();
   await expect(page.locator(".track-movement-name").getByText("Cable Curl", { exact: true })).toBeVisible();
   await calendar.getByRole("button", { name: "Sunday, Rest day", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rest day", exact: true })).toBeVisible();
   await expect(page.locator(".track-movements li")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Start workout" })).toHaveCount(0);
-  await calendar.getByRole("button", { name: "Monday, Push Strength", exact: true }).click();
+  await calendar.getByRole("button", { name: "Monday, Push Strength + Biceps", exact: true }).click();
   const swap = page.getByRole("combobox", { name: "Swap Barbell Bench Press" });
   await swap.selectOption({ label: "Flat Dumbbell Press · Dumbbells" });
   await expect(page.locator(".track-movement-name").getByText("Flat Dumbbell Press", { exact: true })).toBeVisible();

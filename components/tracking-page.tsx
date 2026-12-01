@@ -165,7 +165,7 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
                 })}
               </div>
               <div className="track-plan-progress"><span><Check size={14} /> {completed} of {data.days.length} workouts logged this week</span>{containsCore && <span><Flame size={14} /> Core each training day</span>}</div>
-              {data.days.length > 0 && <p className="track-plan-focus">{["Biceps", "Chest"].map((muscle) => {
+              {data.days.length > 0 && <p className="track-plan-focus">{["Biceps", "Chest", "Legs"].map((muscle) => {
                 const count = muscleDays(muscle);
                 return <span key={muscle}><strong>{muscle}</strong> {count} {count === 1 ? "day" : "days"}</span>;
               })}</p>}
@@ -202,7 +202,7 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
       </div>
       <dialog ref={upgrade} className="track-dialog" aria-labelledby="upgrade-title" onCancel={(event) => { if (applying) event.preventDefault(); }}>
         <div className="track-dialog-title"><h2 id="upgrade-title">Use the balanced plan?</h2></div>
-        <p>This replaces your weekly templates with two push, two pull and two leg days, with direct biceps work on three days and Sunday off. Logged workouts and weigh-ins stay in your history.</p>
+        <p>This replaces your weekly templates with upper-body or core workouts on weekdays, legs on Saturday, and rest on Sunday. Logged workouts and weigh-ins stay in your history.</p>
         {accountError && <p role="alert" className="track-error">{accountError}</p>}
         <div className="track-dialog-actions"><button type="button" className="track-button track-button-outline" disabled={applying} onClick={() => upgrade.current?.close()}>Cancel</button><button type="button" className="track-button track-button-primary" disabled={applying} onClick={() => void applyBalancedPlan()}>{applying ? "Applying…" : "Use balanced plan"}</button></div>
       </dialog>

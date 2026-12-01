@@ -68,6 +68,28 @@ try {
   assert.equal((await query("select public.ensure_tracking_plan(true) as upgraded")).rows[0].upgraded, true);
   console.log("PASS three biceps days, two chest days, Sunday rest, six core movements, persisted plan upgrades, and preserved workout history");
 
+  await query("reset role");
+  await query("update workout_days set updated_at=now() + interval '1 second' where user_id=$1 and day_of_week=2", [previousUser]);
+  await applyInTransaction("20261201214000_saturday_legs.sql");
+  const editedTuesday = (await query("select title from workout_days where user_id=$1 and day_of_week=2", [previousUser])).rows[0];
+  assert.equal(editedTuesday.title, "Pull Strength");
+  await query("set local role authenticated");
+  assert.equal((await query("select public.ensure_tracking_plan() as upgraded")).rows[0].upgraded, false);
+  const saturdayPlan = (await query(`select d.id, d.title, d.day_of_week, array_agg(e.muscle_group order by w.sort_order) as muscles,
+    array_agg(e.slug order by w.sort_order) as slugs from workout_days d join workout_day_exercises w on w.workout_day_id=d.id
+    join exercises e on e.id=w.exercise_id where d.user_id=$1 and d.active group by d.id order by d.sort_order`, [user])).rows;
+  assert.deepEqual(saturdayPlan.map((day) => day.id), days.map((day) => day.id));
+  assert.deepEqual(saturdayPlan.map((day) => day.title), ["Push Strength + Biceps", "Core Recovery", "Pull Strength", "Push Volume", "Pull Volume", "Legs"]);
+  assert.deepEqual(saturdayPlan.filter((day) => day.muscles.includes("Legs")).map((day) => day.day_of_week), [6]);
+  assert.deepEqual(saturdayPlan.filter((day) => day.muscles.includes("Biceps")).map((day) => day.day_of_week), [1, 3, 5]);
+  assert.deepEqual(saturdayPlan.filter((day) => day.muscles.includes("Chest")).map((day) => day.day_of_week), [1, 4]);
+  assert.deepEqual(saturdayPlan.filter((day) => day.muscles.includes("Back")).map((day) => day.day_of_week), [3, 5]);
+  assert.ok(saturdayPlan.every((day) => day.day_of_week !== 0 && day.muscles.filter((muscle) => muscle === "Core").length === 1));
+  assert.deepEqual(saturdayPlan[1].slugs, ["dead-bug"]);
+  assert.deepEqual(saturdayPlan.at(-1).slugs, ["hack-squat", "romanian-deadlift", "bulgarian-split-squat", "seated-leg-curl", "standing-calf-raise", "reverse-crunch"]);
+  assert.equal((await query("select count(*)::int n from workout_sets where session_id=$1", [historic])).rows[0].n, 1);
+  console.log("PASS Saturday-only leg training, three biceps days, Sunday rest, and preserved workout history");
+
   const { rows: [today] } = await query(`select (now() at time zone 'Asia/Kolkata')::date::text as date,
     ((now() at time zone 'Asia/Kolkata')::date - 1)::text as yesterday,
     ((now() at time zone 'Asia/Kolkata')::date + 1)::text as tomorrow`);
