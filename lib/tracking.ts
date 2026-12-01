@@ -29,28 +29,35 @@ export function shortDate(date: string, options: Intl.DateTimeFormatOptions = { 
 
 export const weekDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-export type ExerciseOption = Pick<WorkoutExercise, "id" | "name" | "equipment" | "target" | "muscleGroup" | "movement" | "formTip" | "lastWeight"> & { slug: string };
+export type ExerciseOption = Pick<WorkoutExercise, "id" | "name" | "equipment" | "target" | "muscleGroup" | "movement" | "formTip" | "lastWeight"> & { slug: string; repsPerSide: boolean };
 export type TrackingDay = WorkoutDay & { databaseId: string; index: number };
 export type TrackingSession = { id: string; dayId: string; status: "active" | "completed"; date: string };
 
 const swaps = [
   ["barbell-bench-press", "flat-db-press", "machine-chest-press", "decline-db-press"],
   ["incline-db-press", "incline-machine-press", "barbell-bench-press"],
+  ["low-high-cable-fly", "pec-deck"],
+  ["seated-db-shoulder-press", "machine-shoulder-press"],
   ["cable-lateral-raise", "machine-lateral-raise"],
   ["reverse-pec-deck", "face-pull"],
   ["rope-pushdown", "overhead-cable-extension", "skull-crusher"],
-  ["wide-lat-pulldown", "neutral-lat-pulldown", "close-grip-pulldown"],
+  ["wide-lat-pulldown", "neutral-lat-pulldown", "close-grip-pulldown", "pull-up"],
   ["seated-cable-row", "chest-supported-row", "single-arm-db-row"],
   ["ez-bar-curl", "preacher-curl", "incline-db-curl", "hammer-curl", "cable-curl"],
   ["leg-press", "hack-squat", "goblet-squat"],
   ["walking-lunge", "bulgarian-split-squat"],
   ["romanian-deadlift", "dumbbell-rdl"],
+  ["barbell-hip-thrust", "dumbbell-glute-bridge"],
+  ["leg-extension", "single-leg-extension"],
   ["seated-leg-curl", "lying-leg-curl"],
   ["standing-calf-raise", "seated-calf-raise"],
   ["cable-crunch", "hanging-knee-raise", "reverse-crunch"],
   ["cable-wood-chop", "pallof-press"],
   ["bird-dog", "dead-bug"],
 ];
+
+export const perSideExercises = new Set(["single-arm-db-row", "cable-lateral-raise", "walking-lunge", "bulgarian-split-squat",
+  "single-leg-extension", "cable-wood-chop", "pallof-press", "bird-dog", "dead-bug"]);
 
 export function exerciseAlternatives(current: ExerciseOption | undefined, catalog: ExerciseOption[], used: Set<string>) {
   if (!current) return [];

@@ -23,6 +23,7 @@ export type WorkoutExercise = {
   sets: number;
   repMin: number;
   repMax: number;
+  repsPerSide?: boolean;
   rest: number;
   previousBest: string;
   lastWeight: number;

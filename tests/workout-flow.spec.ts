@@ -44,16 +44,20 @@ test("weekly workouts swap actual exercises, save offline drafts, and open fresh
   await expect(calendar.getByRole("button")).toHaveCount(7);
   await expect(page.getByText("Biceps 3 days", { exact: true })).toBeVisible();
   await expect(page.getByText("Chest 2 days", { exact: true })).toBeVisible();
-  for (const day of ["Monday, Push A", "Tuesday, Pull A", "Wednesday, Legs A", "Thursday, Push B", "Friday, Pull B", "Saturday, Legs B", "Sunday, Biceps & Core"]) {
+  for (const day of ["Monday, Push Strength", "Tuesday, Pull Strength", "Wednesday, Quad Focus", "Thursday, Push + Biceps", "Friday, Glutes & Hamstrings", "Saturday, Pull Volume"]) {
     await calendar.getByRole("button", { name: day, exact: true }).click();
     await expect(page.locator(".track-core-exercise")).toHaveCount(1);
   }
-  await expect(page.locator(".track-movements li")).toHaveCount(2);
+  await calendar.getByRole("button", { name: "Thursday, Push + Biceps", exact: true }).click();
   await expect(page.locator(".track-movement-name").getByText("Cable Curl", { exact: true })).toBeVisible();
-  await calendar.getByRole("button", { name: "Monday, Push A", exact: true }).click();
-  const swap = page.getByRole("combobox", { name: "Swap Incline Dumbbell Press" });
-  await swap.selectOption({ label: "Barbell Bench Press · Barbell" });
-  await expect(page.locator(".track-movement-name").getByText("Barbell Bench Press", { exact: true })).toBeVisible();
+  await calendar.getByRole("button", { name: "Sunday, Rest day", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Rest day", exact: true })).toBeVisible();
+  await expect(page.locator(".track-movements li")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start workout" })).toHaveCount(0);
+  await calendar.getByRole("button", { name: "Monday, Push Strength", exact: true }).click();
+  const swap = page.getByRole("combobox", { name: "Swap Barbell Bench Press" });
+  await swap.selectOption({ label: "Flat Dumbbell Press · Dumbbells" });
+  await expect(page.locator(".track-movement-name").getByText("Flat Dumbbell Press", { exact: true })).toBeVisible();
   const routeRequests: string[] = [];
   page.on("request", (request) => {
     if (request.isNavigationRequest() || request.headers().rsc) routeRequests.push(new URL(request.url()).pathname);
@@ -61,15 +65,15 @@ test("weekly workouts swap actual exercises, save offline drafts, and open fresh
   await page.getByRole("button", { name: "Start workout" }).click();
   await expect(page.getByText("Ready to log", { exact: true })).toBeVisible();
   expect(routeRequests).toEqual([]);
-  await page.getByRole("group", { name: "Barbell Bench Press unit" }).getByRole("button", { name: "lb", exact: true }).click();
-  const load = page.getByLabel("Barbell Bench Press set 1 weight in lb", { exact: true });
+  await page.getByRole("group", { name: "Flat Dumbbell Press unit" }).getByRole("button", { name: "lb", exact: true }).click();
+  const load = page.getByLabel("Flat Dumbbell Press set 1 weight in lb", { exact: true });
   await load.fill("27.5");
-  await page.getByLabel("Barbell Bench Press set 1 reps", { exact: true }).fill("9");
-  await page.getByRole("button", { name: "Complete Barbell Bench Press set 1", exact: true }).click();
+  await page.getByLabel("Flat Dumbbell Press set 1 reps", { exact: true }).fill("8");
+  await page.getByRole("button", { name: "Complete Flat Dumbbell Press set 1", exact: true }).click();
   await expect(page.getByText("All changes saved", { exact: true })).toBeVisible();
   await page.reload();
   await expect(load).toHaveValue("27.5");
-  await expect(page.getByRole("button", { name: "Uncheck Barbell Bench Press set 1", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Uncheck Flat Dumbbell Press set 1", exact: true })).toHaveAttribute("aria-pressed", "true");
   await context.setOffline(true);
   await load.fill("31.25");
   await expect(page.getByText("Sync pending", { exact: true })).toBeVisible();
@@ -80,12 +84,12 @@ test("weekly workouts swap actual exercises, save offline drafts, and open fresh
   await expect(page.getByText("Workout saved.", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/tracker-desktop.png", fullPage: true });
   await page.getByRole("button", { name: "Start workout" }).click();
-  await expect(page.getByRole("button", { name: "Complete Incline Dumbbell Press set 1", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Complete Barbell Bench Press set 1", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("Workout saved.", { exact: true })).toHaveCount(0);
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(page.getByLabel("Incline Dumbbell Press set 1 reps", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Barbell Bench Press set 1 reps", { exact: true })).toBeVisible();
     await page.screenshot({ path: `test-results/tracker-workout-${width}.png`, fullPage: true });
   }
   expect(errors).toEqual([]);

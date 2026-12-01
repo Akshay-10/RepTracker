@@ -1,12 +1,21 @@
 begin;
 
+insert into public.exercises (slug, name, muscle_group, target_muscle, equipment, movement_pattern, form_tips) values
+  ('machine-shoulder-press', 'Machine Shoulder Press', 'Shoulders', 'Front delts', 'Machine', 'Vertical press', 'Adjust the seat so the handles start near shoulder height.'),
+  ('pull-up', 'Pull-Up', 'Back', 'Lats', 'Pull-up bar', 'Vertical pull', 'Pull smoothly from a controlled hang, without kicking.'),
+  ('barbell-hip-thrust', 'Barbell Hip Thrust', 'Legs', 'Glutes', 'Barbell', 'Hip extension', 'Pause at the top with ribs down and finish by squeezing the glutes.'),
+  ('dumbbell-glute-bridge', 'Dumbbell Glute Bridge', 'Legs', 'Glutes', 'Dumbbell', 'Hip extension', 'Drive through the heels and stop when your hips are in line with your torso.'),
+  ('pec-deck', 'Pec Deck Fly', 'Chest', 'Mid chest', 'Machine', 'Chest adduction', 'Keep a soft bend in your elbows and control the return.'),
+  ('single-leg-extension', 'Single-Leg Extension', 'Legs', 'Quads', 'Machine', 'Knee extension', 'Keep your hips against the seat and lower the pad slowly.')
+on conflict (slug) do nothing;
+
 create or replace function public.apply_tracking_plan(p_user uuid, p_replace boolean)
 returns boolean language plpgsql set search_path = public as $$
 declare
   v_existing integer;
   v_legacy integer;
   v_previous integer;
-  v_update_sunday boolean := false;
+  v_update_existing boolean := false;
   v_day record;
   v_day_id uuid;
   v_count integer;
@@ -18,42 +27,44 @@ begin
     count(*) filter (where created_at = updated_at and day_of_week between 1 and 6 and (
       title = (array['Chest + Triceps','Back + Biceps','Shoulders + Arms','Chest + Back','Upper Body Hypertrophy','Legs'])[day_of_week]
       or (day_of_week = 6 and title = 'Legs + Abs'))),
-    count(*) filter (where title = (array['Core & Recovery','Push A','Pull A','Legs A','Push B','Pull B','Legs B'])[day_of_week + 1])
+    count(*) filter (where title = (array['Core & Recovery','Push A','Pull A','Legs A','Push B','Pull B','Legs B'])[day_of_week + 1]
+      or (day_of_week = 0 and title = 'Biceps & Core'))
     into v_existing, v_legacy, v_previous
     from public.workout_days where user_id = p_user and active;
 
   if not p_replace and v_existing <> 0 and (v_existing <> 6 or v_legacy <> 6) then
-    -- Upgrade just the original recovery template on accounts already using the six-day split.
+    -- Match the earlier default split and its original Sunday prescription.
     if v_existing <> 7 or v_previous <> 7 then return false; end if;
     select exists (
       select 1 from public.workout_days d
-      join public.workout_day_exercises w on w.workout_day_id = d.id
-      join public.exercises e on e.id = w.exercise_id
+      cross join lateral (select jsonb_agg(jsonb_build_array(e.slug,w.sets,w.reps_min,w.reps_max,w.rest_seconds) order by w.sort_order) items
+        from public.workout_day_exercises w join public.exercises e on e.id = w.exercise_id where w.workout_day_id = d.id) sunday
       where d.user_id = p_user and d.active and d.day_of_week = 0
-        and d.created_at = d.updated_at and d.estimated_duration = 10 and d.block_type = 'deload'
-        and e.slug = 'bird-dog' and w.sets = 2 and w.reps_min = 6 and w.reps_max = 8 and w.rest_seconds = 45
-        and not exists (select 1 from public.workout_day_exercises other where other.workout_day_id = d.id and other.id <> w.id)
-    ) into v_update_sunday;
-    if not v_update_sunday then return false; end if;
+        and d.block_type = 'deload' and (
+          (d.title = 'Core & Recovery' and d.created_at = d.updated_at and d.estimated_duration = 10
+            and sunday.items = '[["bird-dog",2,6,8,45]]'::jsonb)
+          or (d.title = 'Biceps & Core' and d.estimated_duration = 15
+            and sunday.items = '[["cable-curl",2,12,15,60],["bird-dog",2,6,8,45]]'::jsonb))
+    ) into v_update_existing;
+    if not v_update_existing then return false; end if;
   end if;
 
   for v_day in select * from (values
-    (1, 'Push A', array['Chest','Shoulders','Triceps'], 50, 'strength',
-      '[ ["incline-db-press",3,6,10,120], ["seated-db-shoulder-press",3,8,12,105], ["machine-chest-press",3,8,12,90], ["cable-lateral-raise",2,12,16,60], ["rope-pushdown",3,10,15,60], ["cable-crunch",2,10,15,45] ]'::jsonb),
-    (2, 'Pull A', array['Back','Biceps','Rear delts'], 50, 'strength',
-      '[ ["wide-lat-pulldown",3,8,12,105], ["seated-cable-row",3,8,12,105], ["reverse-pec-deck",2,12,16,60], ["ez-bar-curl",3,8,12,75], ["hammer-curl",2,10,15,60], ["hanging-knee-raise",2,8,12,45] ]'::jsonb),
-    (3, 'Legs A', array['Quads','Hamstrings','Glutes','Calves'], 50, 'strength',
-      '[ ["leg-press",3,8,12,120], ["romanian-deadlift",3,6,10,150], ["leg-extension",2,10,15,75], ["seated-leg-curl",2,10,15,75], ["standing-calf-raise",3,10,15,60], ["dead-bug",2,6,10,45] ]'::jsonb),
-    (4, 'Push B', array['Chest','Shoulders','Triceps'], 45, 'hypertrophy',
-      '[ ["flat-db-press",3,8,12,120], ["incline-machine-press",3,8,12,90], ["machine-lateral-raise",3,12,16,60], ["low-high-cable-fly",2,10,15,60], ["overhead-cable-extension",3,10,15,60], ["cable-wood-chop",2,8,12,45] ]'::jsonb),
-    (5, 'Pull B', array['Back','Biceps','Rear delts'], 45, 'hypertrophy',
-      '[ ["neutral-lat-pulldown",3,8,12,105], ["chest-supported-row",3,8,12,105], ["face-pull",2,12,16,60], ["incline-db-curl",3,8,12,75], ["preacher-curl",2,10,15,60], ["reverse-crunch",2,10,15,45] ]'::jsonb),
-    (6, 'Legs B', array['Quads','Hamstrings','Glutes','Calves'], 50, 'hypertrophy',
-      '[ ["hack-squat",3,8,12,120], ["walking-lunge",3,8,12,90], ["dumbbell-rdl",3,8,12,105], ["lying-leg-curl",2,10,15,75], ["seated-calf-raise",3,10,15,60], ["pallof-press",2,8,12,45] ]'::jsonb),
-    (0, 'Biceps & Core', array['Biceps','Abs'], 15, 'deload',
-      '[ ["cable-curl",2,12,15,60], ["bird-dog",2,6,8,45] ]'::jsonb)
+    (1, 'Push Strength', array['Chest','Shoulders','Triceps'], 50, 'strength',
+      '[ ["barbell-bench-press",3,5,8,180], ["seated-db-shoulder-press",3,6,10,120], ["incline-db-press",2,8,12,105], ["cable-lateral-raise",2,12,20,60], ["rope-pushdown",2,10,15,60], ["cable-crunch",2,10,15,45] ]'::jsonb),
+    (2, 'Pull Strength', array['Back','Biceps','Rear delts'], 50, 'strength',
+      '[ ["neutral-lat-pulldown",3,6,10,120], ["chest-supported-row",3,6,10,120], ["reverse-pec-deck",2,12,18,60], ["ez-bar-curl",3,8,12,75], ["hammer-curl",2,10,15,60], ["hanging-knee-raise",2,8,12,45] ]'::jsonb),
+    (3, 'Quad Focus', array['Quads','Glutes','Hamstrings','Calves'], 50, 'strength',
+      '[ ["hack-squat",3,6,10,150], ["bulgarian-split-squat",3,8,12,105], ["seated-leg-curl",2,10,15,75], ["leg-extension",2,12,18,60], ["standing-calf-raise",3,10,15,60], ["dead-bug",2,6,10,45] ]'::jsonb),
+    (4, 'Push + Biceps', array['Chest','Shoulders','Triceps','Biceps'], 45, 'hypertrophy',
+      '[ ["incline-machine-press",3,8,12,105], ["low-high-cable-fly",3,12,15,75], ["machine-lateral-raise",3,12,20,60], ["overhead-cable-extension",2,10,15,75], ["cable-curl",2,12,15,60], ["cable-wood-chop",2,8,12,45] ]'::jsonb),
+    (5, 'Glutes & Hamstrings', array['Glutes','Hamstrings','Quads','Calves'], 55, 'hypertrophy',
+      '[ ["romanian-deadlift",3,6,10,150], ["leg-press",3,10,15,120], ["barbell-hip-thrust",2,8,12,90], ["lying-leg-curl",2,10,15,75], ["seated-calf-raise",3,12,18,60], ["reverse-crunch",2,10,15,45] ]'::jsonb),
+    (6, 'Pull Volume', array['Back','Biceps','Rear delts'], 45, 'hypertrophy',
+      '[ ["wide-lat-pulldown",3,10,14,105], ["single-arm-db-row",3,8,12,90], ["face-pull",2,12,18,60], ["preacher-curl",2,10,15,75], ["incline-db-curl",2,10,15,75], ["pallof-press",2,8,12,45] ]'::jsonb),
+    (0, 'Rest day', array[]::text[], 0, 'deload', '[]'::jsonb)
   ) as day(day_index, title, groups, duration, block, items)
-  where not v_update_sunday or day.day_index = 0 loop
+  where day.day_index <> 0 or exists (select 1 from public.workout_days where user_id = p_user and active and day_of_week = 0) loop
     insert into public.workout_days (user_id, day_of_week, title, muscle_groups, estimated_duration, sort_order, block_type)
     values (p_user, v_day.day_index, v_day.title, v_day.groups, v_day.duration,
       case when v_day.day_index = 0 then 7 else v_day.day_index end, v_day.block)
@@ -91,7 +102,7 @@ do $$
 declare v_user uuid;
 begin
   for v_user in select distinct user_id from public.workout_days
-    where active and title in ('Back + Biceps', 'Core & Recovery') order by user_id
+    where active and title in ('Back + Biceps', 'Core & Recovery', 'Biceps & Core') order by user_id
   loop
     perform public.apply_tracking_plan(v_user, false);
   end loop;

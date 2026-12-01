@@ -38,31 +38,35 @@ try {
   await query("reset role");
   await applyInTransaction("20261201213000_biceps_frequency.sql");
   const updatedRows = (await query(`select d.id, d.day_of_week, w.id as exercise_row
-    from workout_days d join workout_day_exercises w on w.workout_day_id=d.id
-    where d.user_id=$1 and w.sort_order=1 order by d.day_of_week`, [previousUser])).rows;
+    from workout_days d left join workout_day_exercises w on w.workout_day_id=d.id and w.sort_order=1
+    where d.user_id=$1 order by d.day_of_week`, [previousUser])).rows;
   assert.equal(updatedRows[0].id, previousRows[0].id);
-  assert.deepEqual(updatedRows.slice(1), previousRows.slice(1));
-  assert.notEqual(updatedRows[0].exercise_row, previousRows[0].exercise_row);
+  assert.equal(updatedRows[0].exercise_row, null);
+  assert.notEqual(updatedRows[1].exercise_row, previousRows[1].exercise_row);
+  assert.deepEqual(updatedRows.map((day) => day.id), previousRows.map((day) => day.id));
   await query("set local role authenticated");
   assert.equal((await query("select has_function_privilege('public.apply_tracking_plan(uuid,boolean)','EXECUTE') as allowed")).rows[0].allowed, false);
   assert.equal((await query("select public.ensure_tracking_plan() as upgraded")).rows[0].upgraded, false);
   const days = (await query(`select d.id, d.title, d.day_of_week, array_agg(e.muscle_group order by w.sort_order) as muscles,
+    coalesce(sum(w.sets) filter (where e.muscle_group='Biceps'),0)::int as biceps_sets,
     array_agg(e.slug order by w.sort_order) as slugs from workout_days d join workout_day_exercises w on w.workout_day_id=d.id
     join exercises e on e.id=w.exercise_id where d.user_id=$1 group by d.id order by d.sort_order`, [user])).rows;
-  assert.deepEqual(days.map((day) => day.title), ["Push A", "Pull A", "Legs A", "Push B", "Pull B", "Legs B", "Biceps & Core"]);
+  assert.deepEqual(days.map((day) => day.title), ["Push Strength", "Pull Strength", "Quad Focus", "Push + Biceps", "Glutes & Hamstrings", "Pull Volume"]);
   assert.equal(days[0].id, original);
   assert.equal((await query("select workout_day_id from workout_sessions where id=$1", [historic])).rows[0].workout_day_id, original);
   assert.equal((await query("select count(*)::int n from workout_sets where session_id=$1", [historic])).rows[0].n, 1);
   assert.ok(days.every((day) => day.muscles.filter((muscle) => muscle === "Core").length === 1));
-  assert.equal(new Set(days.map((day) => day.slugs.at(-1))).size, 7);
+  assert.equal(new Set(days.map((day) => day.slugs.at(-1))).size, 6);
   for (const muscle of ["Chest", "Back", "Legs"]) assert.equal(days.filter((day) => day.muscles.includes(muscle)).length, 2);
   assert.deepEqual(days.filter((day) => day.muscles.includes("Chest")).map((day) => day.day_of_week), [1, 4]);
-  assert.deepEqual(days.filter((day) => day.muscles.includes("Biceps")).map((day) => day.day_of_week), [2, 5, 0]);
-  assert.deepEqual(days.at(-1).slugs, ["cable-curl", "bird-dog"]);
+  assert.deepEqual(days.filter((day) => day.muscles.includes("Biceps")).map((day) => day.day_of_week), [2, 4, 6]);
+  assert.deepEqual(days.filter((day) => day.biceps_sets).map((day) => day.biceps_sets), [5, 2, 4]);
+  assert.deepEqual(days.map((day) => day.slugs[0]), ["barbell-bench-press", "neutral-lat-pulldown", "hack-squat", "incline-machine-press", "romanian-deadlift", "wide-lat-pulldown"]);
+  assert.ok(days.find((day) => day.day_of_week === 4).slugs.includes("cable-curl"));
   await query("update workout_days set title='Custom push' where id=$1", [original]);
   assert.equal((await query("select public.ensure_tracking_plan() as upgraded")).rows[0].upgraded, false);
   assert.equal((await query("select public.ensure_tracking_plan(true) as upgraded")).rows[0].upgraded, true);
-  console.log("PASS three biceps days, two chest days, seven core movements, persisted plan upgrades, and preserved workout history");
+  console.log("PASS three biceps days, two chest days, Sunday rest, six core movements, persisted plan upgrades, and preserved workout history");
 
   const { rows: [today] } = await query(`select (now() at time zone 'Asia/Kolkata')::date::text as date,
     ((now() at time zone 'Asia/Kolkata')::date - 1)::text as yesterday,

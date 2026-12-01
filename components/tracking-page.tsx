@@ -160,11 +160,11 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
                     aria-pressed={index === dayIndex} aria-current={todayIndex === dayIndex ? "date" : undefined}
                     onClick={() => { setIndex(dayIndex); setToast(""); }}>
                     <span>{day.slice(0, 3)}</span><strong>{Number(dates[dayIndex].slice(-2))}</strong>
-                    <span className="track-week-title">{workout?.title === "Biceps & Core" ? "Biceps" : workout?.title ?? "Rest"}</span>{done ? <Check size={13} /> : <i />}
+                    <span className="track-week-title">{workout?.title ?? "Rest"}</span>{done ? <Check size={13} /> : <i />}
                   </button>;
                 })}
               </div>
-              <div className="track-plan-progress"><span><Check size={14} /> {completed} of {data.days.length} workouts logged this week</span>{containsCore && <span><Flame size={14} /> Daily core</span>}</div>
+              <div className="track-plan-progress"><span><Check size={14} /> {completed} of {data.days.length} workouts logged this week</span>{containsCore && <span><Flame size={14} /> Core each training day</span>}</div>
               {data.days.length > 0 && <p className="track-plan-focus">{["Biceps", "Chest"].map((muscle) => {
                 const count = muscleDays(muscle);
                 return <span key={muscle}><strong>{muscle}</strong> {count} {count === 1 ? "day" : "days"}</span>;
@@ -181,7 +181,7 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
                   const core = isAbsExercise(exercise);
                   return <li key={exercise.id} className={core ? "track-core-exercise" : undefined}>
                     <span className="track-exercise-index">{core ? <Target size={16} /> : position + 1}</span>
-                    <div className="track-movement-name"><strong>{current?.name ?? exercise.name}</strong><small>{core ? "Abs · " : ""}{current?.equipment ?? exercise.equipment}</small></div>
+                    <div className="track-movement-name"><strong>{current?.name ?? exercise.name}</strong><small>{core ? "Abs · " : ""}{current?.equipment ?? exercise.equipment}{(current?.repsPerSide ?? exercise.repsPerSide) ? " · Per side" : ""}</small></div>
                     <span className="track-prescription">{exercise.sets} × {exercise.repMin}–{exercise.repMax}</span>
                     {alternatives.length > 0 && !activeFor(selected.databaseId) ? <label className="track-swap" title={`Swap ${current?.name ?? exercise.name}`}><ArrowLeftRight size={16} />
                       <select aria-label={`Swap ${current?.name ?? exercise.name}`} value={chosen[position]} onChange={(event) => setSwaps((previous) => ({ ...previous, [`${selected.databaseId}:${exercise.id}`]: event.target.value }))}>
@@ -202,7 +202,7 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
       </div>
       <dialog ref={upgrade} className="track-dialog" aria-labelledby="upgrade-title" onCancel={(event) => { if (applying) event.preventDefault(); }}>
         <div className="track-dialog-title"><h2 id="upgrade-title">Use the balanced plan?</h2></div>
-        <p>This replaces your weekly templates with two push, two pull and two leg days, plus light biceps and core work on Sunday. Logged workouts and weigh-ins stay in your history.</p>
+        <p>This replaces your weekly templates with two push, two pull and two leg days, with direct biceps work on three days and Sunday off. Logged workouts and weigh-ins stay in your history.</p>
         {accountError && <p role="alert" className="track-error">{accountError}</p>}
         <div className="track-dialog-actions"><button type="button" className="track-button track-button-outline" disabled={applying} onClick={() => upgrade.current?.close()}>Cancel</button><button type="button" className="track-button track-button-primary" disabled={applying} onClick={() => void applyBalancedPlan()}>{applying ? "Applying…" : "Use balanced plan"}</button></div>
       </dialog>

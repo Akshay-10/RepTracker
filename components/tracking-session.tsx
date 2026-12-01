@@ -105,7 +105,7 @@ export default function TrackingLogger({ userId, workout: planned, unit, activeS
         return <article key={exercise.id} className="track-set-card">
           <button className="track-set-summary" type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? "" : exercise.id)}>
             <span className="track-exercise-index">{done === exerciseSets.length && done > 0 ? <Check size={16} /> : position + 1}</span>
-            <span><strong>{name}</strong><small>{exercise.sets} × {exercise.repMin}–{exercise.repMax} reps</small></span>
+            <span><strong>{name}</strong><small>{exercise.sets} × {exercise.repMin}–{exercise.repMax} reps{exercise.repsPerSide ? " per side" : ""}</small></span>
             <ChevronDown className={expanded ? "is-open" : ""} size={17} />
           </button>
           {expanded && <div className="track-set-body">

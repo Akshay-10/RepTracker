@@ -1,6 +1,6 @@
 import { createClient } from "@/utils/supabase/server";
 import { normalizeWeightUnit } from "@/lib/units";
-import { shiftDate, toWeighIn, trackingDate, weekDays, type ExerciseOption, type TrackingDay, type TrackingSession } from "@/lib/tracking";
+import { perSideExercises, shiftDate, toWeighIn, trackingDate, weekDays, type ExerciseOption, type TrackingDay, type TrackingSession } from "@/lib/tracking";
 
 const legacyNames = ["Chest + Triceps", "Back + Biceps", "Shoulders + Arms", "Chest + Back", "Upper Body Hypertrophy", "Legs"];
 
@@ -48,10 +48,11 @@ export async function getTrackingData(userId: string) {
 
   const catalog: ExerciseOption[] = (exercises.data ?? []).map((row) => ({
     id: row.id, slug: row.slug, name: row.name, muscleGroup: row.muscle_group, target: row.target_muscle,
-    equipment: row.equipment, movement: row.movement_pattern, formTip: row.form_tips ?? "", lastWeight: lastLoads.get(row.id) ?? 0,
+    equipment: row.equipment, movement: row.movement_pattern, formTip: row.form_tips ?? "",
+    lastWeight: lastLoads.get(row.id) ?? 0, repsPerSide: perSideExercises.has(row.slug),
   }));
   const byId = new Map(catalog.map((exercise) => [exercise.id, exercise]));
-  const days = (plan.data ?? []).map<TrackingDay>((row) => {
+  const days = (plan.data ?? []).filter((row) => row.day_of_week !== 0 || row.workout_day_exercises.length > 0).map<TrackingDay>((row) => {
     const index = (row.day_of_week + 6) % 7;
     return {
       databaseId: row.id, index, key: weekDays[index].toLowerCase(), day: weekDays[index], shortDay: weekDays[index].slice(0, 3),
@@ -73,7 +74,7 @@ export async function getTrackingData(userId: string) {
     planError: setupError || (plan.error || exercises.error ? "The weekly plan could not load." : ""),
     weightError: weight.error ? "Weigh-ins could not load." : "",
     activityAvailable: !activity.error,
-    customPlan: days.length > 0 && !oldDefault && days.map((day) => day.title).join("/") !== "Push A/Pull A/Legs A/Push B/Pull B/Legs B/Biceps & Core",
+    customPlan: days.length > 0 && !oldDefault && days.map((day) => day.title).join("/") !== "Push Strength/Pull Strength/Quad Focus/Push + Biceps/Glutes & Hamstrings/Pull Volume",
   };
 }
 
