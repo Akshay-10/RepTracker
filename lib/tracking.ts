@@ -47,6 +47,9 @@ const swaps = [
   ["leg-press", "hack-squat", "goblet-squat"],
   ["walking-lunge", "bulgarian-split-squat"],
   ["romanian-deadlift", "dumbbell-rdl"],
+  ["wall-slide", "wall-angel"],
+  ["band-external-rotation", "side-lying-db-external-rotation"],
+  ["scapular-push-up", "wall-scapular-push-up"],
   ["barbell-hip-thrust", "dumbbell-glute-bridge"],
   ["leg-extension", "single-leg-extension"],
   ["seated-leg-curl", "lying-leg-curl"],
@@ -57,7 +60,7 @@ const swaps = [
 ];
 
 export const perSideExercises = new Set(["single-arm-db-row", "cable-lateral-raise", "walking-lunge", "bulgarian-split-squat",
-  "single-leg-extension", "cable-wood-chop", "pallof-press", "bird-dog", "dead-bug"]);
+  "single-leg-extension", "cable-wood-chop", "pallof-press", "bird-dog", "dead-bug", "band-external-rotation", "side-lying-db-external-rotation"]);
 
 export function exerciseAlternatives(current: ExerciseOption | undefined, catalog: ExerciseOption[], used: Set<string>) {
   if (!current) return [];

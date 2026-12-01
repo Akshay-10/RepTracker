@@ -45,14 +45,17 @@ test("weekly workouts swap actual exercises, save offline drafts, and open fresh
   await expect(page.getByText("Biceps 3 days", { exact: true })).toBeVisible();
   await expect(page.getByText("Chest 2 days", { exact: true })).toBeVisible();
   await expect(page.getByText("Legs 1 day", { exact: true })).toBeVisible();
-  for (const day of ["Monday, Push Strength + Biceps", "Tuesday, Core Recovery", "Wednesday, Pull Strength", "Thursday, Push Volume", "Friday, Pull Volume", "Saturday, Legs"]) {
+  for (const day of ["Monday, Push Strength + Biceps", "Tuesday, Light Shoulders & Core", "Wednesday, Pull Strength", "Thursday, Push Volume", "Friday, Pull Volume", "Saturday, Legs"]) {
     await calendar.getByRole("button", { name: day, exact: true }).click();
     await expect(page.locator(".track-core-exercise")).toHaveCount(1);
   }
   await expect(page.locator(".track-movement-name").getByText("Hack Squat", { exact: true })).toBeVisible();
   await expect(page.locator(".track-movement-name").getByText("Romanian Deadlift", { exact: true })).toBeVisible();
-  await calendar.getByRole("button", { name: "Tuesday, Core Recovery", exact: true }).click();
-  await expect(page.locator(".track-movements li")).toHaveCount(1);
+  await calendar.getByRole("button", { name: "Tuesday, Light Shoulders & Core", exact: true }).click();
+  await expect(page.locator(".track-movement-name strong")).toHaveText(["Wall Slide", "Band External Rotation", "Scapular Push-Up", "Dead Bug"]);
+  await expect(page.locator(".track-movement-name").filter({ hasText: "Band External Rotation" })).toContainText("Per side");
+  await page.getByRole("combobox", { name: "Swap Band External Rotation" }).selectOption({ label: "Side-Lying Dumbbell External Rotation · Dumbbell" });
+  await expect(page.locator(".track-movement-name").getByText("Side-Lying Dumbbell External Rotation", { exact: true })).toBeVisible();
   await calendar.getByRole("button", { name: "Monday, Push Strength + Biceps", exact: true }).click();
   await expect(page.locator(".track-movement-name").getByText("Cable Curl", { exact: true })).toBeVisible();
   await calendar.getByRole("button", { name: "Sunday, Rest day", exact: true }).click();

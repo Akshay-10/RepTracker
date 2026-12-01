@@ -17,6 +17,7 @@ try {
   if (!tracking) await apply("migrations/20261201_tracking.sql");
   if (!splitPlan) await apply("migrations/20261201213000_biceps_frequency.sql");
   await apply("migrations/20261201214000_saturday_legs.sql");
+  await apply("migrations/20261201215000_light_tuesday.sql");
   console.log("Tracking plan, workout storage, and weight logging are ready.");
 } catch (error) {
   console.error("Migration failed:", error.code ?? "unknown", error.message.replace(/postgres(?:ql)?:\/\/\S+/g, "[connection]"));
