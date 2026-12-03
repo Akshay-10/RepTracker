@@ -160,7 +160,10 @@ body { margin: 0; }
 .track-set-summary[aria-expanded="true"] { background: #fdf7f2; }
 .track-set-summary .is-open { transform: rotate(180deg); }
 .track-set-body { padding: 11px; border-top: 1px solid var(--line); }
-.track-split { display: flex; justify-content: space-between; align-items: center; color: var(--quiet); font-size: 12px; }
+.track-split { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; align-items: center; color: var(--quiet); font-size: 12px; }
+.track-set-tools { display: flex; align-items: center; gap: 7px; margin-left: auto; }
+.track-set-tools .track-swap { display: inline-flex; gap: 5px; width: auto; padding-inline: 8px; background: #f5efe8; font-weight: 700; }
+.track-set-tools .track-swap:hover { background: var(--peach); }
 .track-form-tip { color: var(--quiet); font-size: 12px; margin: 9px 0 !important; }
 .track-set-grid { display: grid; grid-template-columns: 25px minmax(0, 1fr) minmax(0, 1fr) 36px; align-items: center; gap: 8px; margin-top: 6px; }
 .track-set-labels { font-size: 11px; color: var(--quiet); }

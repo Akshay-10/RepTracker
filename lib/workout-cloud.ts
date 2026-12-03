@@ -39,7 +39,7 @@ export function createWorkoutCloud(userId: string, workout: WorkoutDay, activeSe
     async save(draft) {
       // Session, sets, units, and draft metadata commit in one transaction.
       const { error } = await client().rpc("save_workout_session", {
-        p_draft: { ...draft, syncedRevision: draft.revision },
+        p_draft: draft,
       }).abortSignal(AbortSignal.timeout(15000));
       if (error) throw saveError(error);
     },

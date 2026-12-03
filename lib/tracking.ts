@@ -62,8 +62,15 @@ const swaps = [
 export const perSideExercises = new Set(["single-arm-db-row", "cable-lateral-raise", "walking-lunge", "bulgarian-split-squat",
   "single-leg-extension", "cable-wood-chop", "pallof-press", "bird-dog", "dead-bug", "band-external-rotation", "side-lying-db-external-rotation"]);
 
-export function exerciseAlternatives(current: ExerciseOption | undefined, catalog: ExerciseOption[], used: Set<string>) {
-  if (!current) return [];
-  const compatible = new Set(swaps.filter((group) => group.includes(current.slug)).flat());
-  return catalog.filter((option) => compatible.has(option.slug) && option.id !== current.id && !used.has(option.id));
+export function exerciseAlternatives(original: ExerciseOption | undefined, catalog: ExerciseOption[], used: Set<string>, selectedId = original?.id) {
+  if (!original) return [];
+  const compatible = new Set(swaps.filter((group) => group.includes(original.slug)).flat());
+  return catalog.filter((option) => (option.id === original.id || compatible.has(option.slug)) && option.id !== selectedId && !used.has(option.id));
+}
+
+export function swapWorkoutExercise(exercise: WorkoutExercise, replacement: ExerciseOption): WorkoutExercise {
+  return {
+    ...exercise, ...replacement, originalExerciseId: exercise.originalExerciseId ?? exercise.id,
+    focus: replacement.target, secondary: [], previousBest: "", mistake: "", variants: [], selectedVariant: undefined,
+  };
 }

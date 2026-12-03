@@ -12,6 +12,7 @@ export type ExerciseVariant = {
 
 export type WorkoutExercise = {
   id: string;
+  originalExerciseId?: string;
   slotId?: string;
   name: string;
   target: string;

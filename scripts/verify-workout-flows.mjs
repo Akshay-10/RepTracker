@@ -1,12 +1,15 @@
 // Integration checks run inside a rolled-back transaction against the configured DB.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import pg from "pg";
 const client = new pg.Client({ connectionString: process.env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 10000 });
 const passes = [];
 try {
   await client.connect();
   await client.query("begin");
+  const swapsMigration = await readFile(new URL("../supabase/migrations/20261203_workout_swaps.sql", import.meta.url), "utf8");
+  await client.query(swapsMigration.replace(/^begin;\s*/i, "").replace(/commit;\s*$/i, ""));
   const userId = randomUUID();
   await client.query("insert into auth.users(id,email,raw_user_meta_data,raw_app_meta_data,aud,role,created_at,updated_at) values($1,$2,'{\"name\":\"Workout flow QA\"}','{}','authenticated','authenticated',now(),now())", [userId, `flowqa.${userId}@example.com`]);
   await client.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
@@ -40,6 +43,30 @@ try {
   await rejects("select public.save_workout_session($1)", [{ ...draft, revision: 2, sets: { ...draft.sets, [exercises[0].id]: [{ ...draft.sets[exercises[0].id][0], reps: -1 }] } }]);
   assert.equal(JSON.parse((await client.query("select notes from workout_sessions where id=$1", [draft.sessionId])).rows[0].notes).revision, 1);
   passes.push("invalid, stale, and cross-account writes are rejected without partial saves");
+
+  const outgoing = exercises[0].id;
+  const replacement = (await client.query("select id from exercises where slug='barbell-bench-press'")).rows[0].id;
+  const pendingSets = { ...draft.sets, [outgoing]: [{ ...draft.sets[outgoing][0], completed: false }] };
+  const pendingDraft = { ...draft, sets: pendingSets, sessionId: randomUUID(), syncedRevision: 0 };
+  const swappedSets = { ...pendingSets, [replacement]: [{ ...pendingSets[outgoing][0], exerciseId: replacement, weight: 30 }] };
+  delete swappedSets[outgoing];
+  const swappedDraft = { ...pendingDraft, sets: swappedSets, replacedExerciseIds: [outgoing], revision: 2, syncedRevision: 1 };
+  await client.query("select public.save_workout_session($1)", [pendingDraft]);
+  await client.query("select public.save_workout_session($1)", [swappedDraft]);
+  await client.query("select public.save_workout_session($1)", [swappedDraft]);
+  const swappedRows = (await client.query("select exercise_id,completed from workout_sets where session_id=$1", [pendingDraft.sessionId])).rows;
+  assert.equal(swappedRows.length, exercises.length);
+  assert.ok(!swappedRows.some((set) => set.exercise_id === outgoing));
+  assert.deepEqual(swappedRows.find((set) => set.exercise_id === replacement), { exercise_id: replacement, completed: false });
+  assert.ok(swappedRows.find((set) => set.exercise_id === exercises[1].id).completed);
+
+  const concurrentId = randomUUID();
+  await client.query("select public.save_workout_session($1)", [{ ...pendingDraft, sessionId: concurrentId }]);
+  await client.query("select public.save_workout_session($1)", [{ ...draft, sessionId: concurrentId, revision: 2 }]);
+  await rejects("select public.save_workout_session($1)", [{ ...swappedDraft, sessionId: concurrentId }]);
+  assert.equal((await client.query("select completed from workout_sets where session_id=$1 and exercise_id=$2", [concurrentId, outgoing])).rows[0].completed, true);
+  passes.push("in-session swaps replace pending sets atomically, preserving other sets and concurrent completions");
+
   await client.query("select public.finish_workout_session($1)", [draft.sessionId]);
   const completed = (await client.query("select status,completed_at,duration_minutes from workout_sessions where id=$1", [draft.sessionId])).rows[0];
   assert.equal(completed.status, "completed"); assert.equal(completed.duration_minutes, 360);

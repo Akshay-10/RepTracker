@@ -1,4 +1,4 @@
-import type { ExerciseVariant, LoggedSet, WorkoutDay } from "./types";
+import type { ExerciseVariant, LoggedSet, WorkoutDay, WorkoutExercise } from "./types";
 import type { WeightUnit } from "./units";
 
 export type RestState = { endsAt: number | null; remaining: number; total: number };
@@ -12,6 +12,7 @@ export type WorkoutDraft = {
   revision: number;
   syncedRevision: number;
   sets: Record<string, LoggedSet[]>;
+  replacedExerciseIds?: string[];
   units: Record<string, WeightUnit>;
   workout?: WorkoutDay;
   variants: Record<string, ExerciseVariant>;
@@ -41,20 +42,42 @@ export function workoutStorageKey(userId: string, workoutId: string) {
   return `repforge:workout:v2:${userId}:${workoutId}`;
 }
 
+function createExerciseSets(exercise: WorkoutExercise): LoggedSet[] {
+  return Array.from({ length: exercise.sets }, (_, index) => ({
+    exerciseId: exercise.id, setNumber: index + 1, weight: exercise.lastWeight, reps: exercise.repMin, completed: false,
+  }));
+}
+
 export function createWorkoutDraft(userId: string, workout: WorkoutDay, sessionId: string, now = Date.now(), unit: WeightUnit = "kg"): WorkoutDraft {
   return {
     version: 2, userId, workoutId: workout.databaseId ?? workout.key, sessionId,
     startedAt: now, updatedAt: now, revision: 0, syncedRevision: 0,
     workout, units: Object.fromEntries(workout.exercises.map((exercise) => [exercise.id, unit])),
-    sets: Object.fromEntries(workout.exercises.map((exercise) => [exercise.id,
-      Array.from({ length: exercise.sets }, (_, index) => ({
-        exerciseId: exercise.id, setNumber: index + 1, weight: exercise.lastWeight,
-        reps: exercise.repMin, completed: false,
-      })),
-    ])),
+    sets: Object.fromEntries(workout.exercises.map((exercise) => [exercise.id, createExerciseSets(exercise)])),
     variants: Object.fromEntries(workout.exercises.flatMap((exercise) =>
       exercise.selectedVariant ? [[exercise.id, exercise.selectedVariant]] : [])),
     warmupDone: false, rest: { endsAt: null, remaining: 0, total: 0 }, finishedAt: null,
+  };
+}
+
+export function replaceDraftExercise(draft: WorkoutDraft, exerciseId: string, replacement: WorkoutExercise): WorkoutDraft {
+  const workout = draft.workout;
+  const outgoing = draft.sets[exerciseId];
+  if (!workout || !outgoing || draft.sets[replacement.id] || outgoing.some((set) => set.completed)) return draft;
+
+  const units = { ...draft.units, [replacement.id]: draft.units[exerciseId] ?? "kg" };
+  const sets = { ...draft.sets, [replacement.id]: createExerciseSets(replacement) };
+  const variants = { ...draft.variants };
+  delete units[exerciseId];
+  delete sets[exerciseId];
+  delete variants[exerciseId];
+
+  return {
+    ...draft,
+    workout: { ...workout, exercises: workout.exercises.map((exercise) => exercise.id === exerciseId ? replacement : exercise) },
+    sets, units,
+    variants,
+    replacedExerciseIds: [...new Set([...(draft.replacedExerciseIds ?? []), exerciseId])].filter((id) => id !== replacement.id),
   };
 }
 
@@ -99,7 +122,10 @@ export function parseWorkoutDraft(raw: string | null, initial: WorkoutDraft): Wo
     const variants = Object.fromEntries(Object.entries(value.variants ?? {}).filter(([id, variant]) =>
       id in sets && variant && typeof variant.name === "string" && typeof variant.equipment === "string"));
     const units = Object.fromEntries(Object.keys(sets).map((id) => [id, value.units?.[id] === "lb" ? "lb" : value.units?.[id] === "kg" ? "kg" : initial.units[id] ?? "kg"]));
-    return { ...value, sets, variants, workout, units, warmupDone: value.warmupDone === true };
+    const replacedExerciseIds = Array.isArray(value.replacedExerciseIds)
+      ? value.replacedExerciseIds.filter((id) => typeof id === "string" && !(id in sets))
+      : undefined;
+    return { ...value, sets, variants, workout, units, replacedExerciseIds, warmupDone: value.warmupDone === true };
   } catch { return null; }
 }
 
@@ -188,7 +214,9 @@ export class WorkoutDraftStore {
   update = (change: (draft: WorkoutDraft) => WorkoutDraft) => {
     const draft = this.state.draft;
     if (!this.state.ready || !draft || draft.finishedAt || this.state.finishing) return;
-    const next = { ...change(draft), revision: draft.revision + 1, updatedAt: Date.now() };
+    const changed = change(draft);
+    if (changed === draft) return;
+    const next = { ...changed, revision: draft.revision + 1, updatedAt: Date.now() };
     // Write within the input event, not a later React effect; immediate refresh is safe.
     this.backup(next);
     this.publish({ draft: next });

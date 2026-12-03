@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeftRight, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Dumbbell, Flame, LogOut, Scale, Target } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Dumbbell, Flame, LogOut, Scale, Target } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { ExerciseSwap } from "@/components/exercise-swap";
 import { TrackingWeight } from "@/components/tracking-weight";
 import type { TrackingData } from "@/lib/tracking-data";
-import { exerciseAlternatives, shiftDate, shortDate, trackingDate, weekDays, weekStart, type TrackingDay, type TrackingSession } from "@/lib/tracking";
+import { exerciseAlternatives, shiftDate, shortDate, swapWorkoutExercise, trackingDate, weekDays, weekStart, type TrackingDay, type TrackingSession } from "@/lib/tracking";
 import { isAbsExercise } from "@/lib/workout-plan";
 import type { WorkoutDraft } from "@/lib/workout-draft";
 import { createClient } from "@/utils/supabase/client";
@@ -44,7 +45,8 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
   const muscleDays = (muscle: string) => data.days.filter((day) => day.exercises.some((exercise) => exercise.muscleGroup === muscle)).length;
   const chosen = selected?.exercises.map((exercise) => swaps[`${selected.databaseId}:${exercise.id}`] ?? exercise.id) ?? [];
   const containsCore = selected?.exercises.some(isAbsExercise);
-  const byId = new Map(data.catalog.map((exercise) => [exercise.id, exercise]));
+  const catalog = data.catalog.map((exercise) => editedLoads[exercise.id] === undefined ? exercise : { ...exercise, lastWeight: editedLoads[exercise.id] });
+  const byId = new Map(catalog.map((exercise) => [exercise.id, exercise]));
 
   useEffect(() => {
     let restore = true;
@@ -76,7 +78,8 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
     setToast("");
     const exercises = selected.exercises.map((exercise, position) => {
       const substitute = byId.get(chosen[position]);
-      return { ...exercise, ...substitute, lastWeight: editedLoads[chosen[position]] ?? substitute?.lastWeight ?? exercise.lastWeight };
+      if (!substitute) return exercise;
+      return substitute.id === exercise.id ? { ...exercise, lastWeight: substitute.lastWeight } : swapWorkoutExercise(exercise, substitute);
     });
     setActive({ ...selected, exercises });
     try { window.sessionStorage.setItem(cachedSession, selected.databaseId); } catch { /* The draft still saves. */ }
@@ -138,7 +141,7 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
       <div className="track-layout">
         <div id="workouts" className="track-workspace" tabIndex={-1} ref={workspace}>
           <p className="track-save-status" role="status">{toast && <><Check size={16} /> {toast}</>}</p>
-          {active ? <WorkoutLogger key={active.databaseId} userId={userId} workout={active} unit={unit} autoRest={data.autoRest}
+          {active ? <WorkoutLogger key={active.databaseId} userId={userId} workout={active} catalog={catalog} unit={unit} autoRest={data.autoRest}
             activeSessionId={activeFor(active.databaseId)?.id ?? (data.activityAvailable ? null : undefined)}
             onClose={(draft) => close(draft, "active")} onFinish={(draft) => close(draft, "completed")} /> : <>
             <section className="track-hero" aria-labelledby="track-hero-heading">
@@ -176,18 +179,14 @@ export function TrackingPage({ userId, initials, data, requestedDay }: { userId:
                   const current = byId.get(chosen[position]);
                   const original = byId.get(exercise.id);
                   const used = new Set(chosen.filter((_, other) => other !== position));
-                  const alternatives = exerciseAlternatives(original, data.catalog, used);
-                  if (original && current?.id !== original.id && !used.has(original.id)) alternatives.unshift(original);
+                  const alternatives = exerciseAlternatives(original, catalog, used, chosen[position]);
                   const core = isAbsExercise(exercise);
                   return <li key={exercise.id} className={core ? "track-core-exercise" : undefined}>
                     <span className="track-exercise-index">{core ? <Target size={16} /> : position + 1}</span>
                     <div className="track-movement-name"><strong>{current?.name ?? exercise.name}</strong><small>{core ? "Abs · " : ""}{current?.equipment ?? exercise.equipment}{(current?.repsPerSide ?? exercise.repsPerSide) ? " · Per side" : ""}</small></div>
                     <span className="track-prescription">{exercise.sets} × {exercise.repMin}–{exercise.repMax}</span>
-                    {alternatives.length > 0 && !activeFor(selected.databaseId) ? <label className="track-swap" title={`Swap ${current?.name ?? exercise.name}`}><ArrowLeftRight size={16} />
-                      <select aria-label={`Swap ${current?.name ?? exercise.name}`} value={chosen[position]} onChange={(event) => setSwaps((previous) => ({ ...previous, [`${selected.databaseId}:${exercise.id}`]: event.target.value }))}>
-                        <option value={chosen[position]}>{current?.name ?? exercise.name}</option>
-                        {alternatives.map((option) => <option key={option.id} value={option.id}>{option.name} · {option.equipment}</option>)}
-                      </select></label> : <span className="track-swap-placeholder" />}
+                    {alternatives.length > 0 && !activeFor(selected.databaseId) ? <ExerciseSwap name={current?.name ?? exercise.name} value={chosen[position]} options={alternatives}
+                      onChange={(id) => setSwaps((previous) => ({ ...previous, [`${selected.databaseId}:${exercise.id}`]: id }))} /> : <span className="track-swap-placeholder" />}
                   </li>;
                 })}</ol>
               </div>}

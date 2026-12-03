@@ -18,7 +18,7 @@ Open [the local tracker](http://localhost:3000/tracking). Add the local and depl
 
 ## Tracking
 
-- The default week has push and pull strength and volume sessions, a short light shoulder and core session on Tuesday, one leg day on Saturday, and rest on Sunday. Biceps are trained directly on Monday, Wednesday, and Friday. Chest is trained on Monday and Thursday, and back on Wednesday and Friday. Each training day has one core movement. Swap compatible exercises before starting a session to log the actual movement performed.
+- The default week has push and pull strength and volume sessions, a short light shoulder and core session on Tuesday, one leg day on Saturday, and rest on Sunday. Biceps are trained directly on Monday, Wednesday, and Friday. Chest is trained on Monday and Thursday, and back on Wednesday and Friday. Each training day has one core movement. Swap a compatible exercise from the weekly plan or in a session before completing a set for that exercise.
 - Strength sessions put the heavier lifts first. Most exercises use two or three working sets. [ACSM resistance training position stand](https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/)
 - The new plan is used for new accounts and automatically replaces the original untouched template. Accounts with an edited plan can opt in from the workout list. Applying the plan keeps workout-day IDs and logged history.
 - Active workouts keep a browser backup and sync changes to Supabase, with kilograms used for stored loads. Finishing returns to the same weekly list. A subsequent workout opens with unchecked sets.

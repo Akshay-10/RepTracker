@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createWorkoutDraft, WorkoutDraftStore, workoutStorageKey, parseWorkoutDraft, restSeconds } from "../lib/workout-draft.ts";
+import { createWorkoutDraft, WorkoutDraftStore, workoutStorageKey, parseWorkoutDraft, replaceDraftExercise, restSeconds } from "../lib/workout-draft.ts";
 
 const workout = { databaseId: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", key: "monday", exercises: [
   { id: "bench", sets: 3, lastWeight: 20, repMin: 8 },
@@ -208,4 +208,31 @@ test("a reset draft uses the latest exercise swaps and a new start time when reo
   assert.equal(result.draft.sets.row[0].weight, 30);
   assert.equal(result.draft.sets.row[0].completed, false);
   assert.equal(result.draft.sets.bench, undefined);
+});
+
+test("an in-session swap preserves other logged sets and restores the replacement with its own load", async () => {
+  const { store, storage, calls } = setup();
+  const shoulder = { id: "shoulder", sets: 2, lastWeight: 25, repMin: 8 };
+  const replacement = { id: "dumbbell", originalExerciseId: "bench", sets: 3, lastWeight: 12.5, repMin: 8 };
+  const plan = { ...workout, exercises: [...workout.exercises, shoulder] };
+  const initial = createWorkoutDraft("athlete", plan, sessionId, 1000, "lb");
+  store.setInitial(() => initial);
+  await store.initialize();
+  edit(store, 40);
+  store.update((draft) => ({ ...draft, sets: { ...draft.sets, shoulder: draft.sets.shoulder.map((set) => ({ ...set, completed: true })) } }));
+  store.update((draft) => replaceDraftExercise(draft, "bench", replacement));
+
+  const restored = parseWorkoutDraft(storage.getItem(key), initial);
+  assert.deepEqual(restored.workout.exercises.map((exercise) => exercise.id), ["dumbbell", "shoulder"]);
+  assert.equal(restored.units.dumbbell, "lb");
+  assert.deepEqual(restored.replacedExerciseIds, ["bench"]);
+  assert.equal(restored.sets.bench, undefined);
+  assert.ok(restored.sets.dumbbell.every((set) => set.weight === 12.5 && !set.completed));
+  assert.ok(restored.sets.shoulder.every((set) => set.weight === 25 && set.completed));
+  assert.equal(replaceDraftExercise(restored, "shoulder", { ...shoulder, id: "row" }), restored);
+  assert.equal(replaceDraftExercise(restored, "dumbbell", shoulder), restored);
+  const original = replaceDraftExercise(restored, "dumbbell", workout.exercises[0]);
+  assert.deepEqual(original.replacedExerciseIds, ["dumbbell"]);
+  await store.sync();
+  assert.deepEqual(calls.at(-1).replacedExerciseIds, ["bench"]);
 });

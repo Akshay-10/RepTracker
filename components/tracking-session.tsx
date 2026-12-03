@@ -2,13 +2,15 @@
 
 import { ArrowLeft, Check, ChevronDown, Clock3, Pause, Play, RotateCcw, X } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { ExerciseSwap } from "@/components/exercise-swap";
 import { useWorkoutDraft } from "@/components/use-workout-draft";
+import { exerciseAlternatives, swapWorkoutExercise, type ExerciseOption } from "@/lib/tracking";
 import type { WorkoutDay, WorkoutExercise } from "@/lib/types";
 import { displayLoadInput, unitToKg, type WeightUnit } from "@/lib/units";
-import { restSeconds, type RestState, type WorkoutDraft } from "@/lib/workout-draft";
+import { replaceDraftExercise, restSeconds, type RestState, type WorkoutDraft } from "@/lib/workout-draft";
 
 export type TrackingLoggerProps = {
-  userId: string; workout: WorkoutDay; unit: WeightUnit; activeSessionId?: string | null; autoRest: boolean;
+  userId: string; workout: WorkoutDay; catalog: ExerciseOption[]; unit: WeightUnit; activeSessionId?: string | null; autoRest: boolean;
   onClose: (draft: WorkoutDraft | null) => void; onFinish: (draft: WorkoutDraft) => void;
 };
 
@@ -49,7 +51,7 @@ function Countdown({ rest, onChange }: { rest: RestState; onChange: (rest: RestS
   );
 }
 
-export default function TrackingLogger({ userId, workout: planned, unit, activeSessionId, autoRest, onClose, onFinish }: TrackingLoggerProps) {
+export default function TrackingLogger({ userId, workout: planned, catalog, unit, activeSessionId, autoRest, onClose, onFinish }: TrackingLoggerProps) {
   const { draft, ready, saving, finishing, error, localError, restored, store } = useWorkoutDraft(userId, planned, unit, activeSessionId);
   const [open, setOpen] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<"finish" | "restart">("finish");
@@ -58,7 +60,9 @@ export default function TrackingLogger({ userId, workout: planned, unit, activeS
   const sets = Object.values(draft?.sets ?? {}).flat();
   const completed = sets.filter((set) => set.completed).length;
   const total = workout.exercises.reduce((sum, exercise) => sum + exercise.sets, 0);
-  const defaultOpen = workout.exercises.find((exercise) => draft?.sets[exercise.id]?.some((set) => !set.completed));
+  const defaultOpen = workout.exercises.find((exercise) => draft?.sets[exercise.id]?.some((set) => !set.completed)) ?? workout.exercises[0];
+  const openId = open ?? defaultOpen?.originalExerciseId ?? defaultOpen?.id;
+  const usedExercises = new Set(workout.exercises.map((exercise) => exercise.id));
 
   const updateSet = (exercise: WorkoutExercise, index: number, change: { weight?: number; reps?: number; completed?: boolean }) => {
     store.update((current) => ({ ...current, sets: { ...current.sets,
@@ -99,29 +103,39 @@ export default function TrackingLogger({ userId, workout: planned, unit, activeS
       {workout.exercises.map((exercise, position) => {
         const exerciseSets = draft.sets[exercise.id] ?? [];
         const done = exerciseSets.filter((set) => set.completed).length;
-        const expanded = (open ?? defaultOpen?.id ?? workout.exercises[0]?.id) === exercise.id;
+        const slotId = exercise.originalExerciseId ?? exercise.id;
+        const expanded = openId === slotId;
         const displayUnit = draft.units[exercise.id] ?? unit;
         const name = draft.variants[exercise.id]?.name ?? exercise.name;
-        return <article key={exercise.id} className="track-set-card">
-          <button className="track-set-summary" type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? "" : exercise.id)}>
+        const alternatives = expanded && done === 0
+          ? exerciseAlternatives(catalog.find((option) => option.id === slotId), catalog, usedExercises, exercise.id) : [];
+        return <article key={slotId} className="track-set-card">
+          <button className="track-set-summary" type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? "" : slotId)}>
             <span className="track-exercise-index">{done === exerciseSets.length && done > 0 ? <Check size={16} /> : position + 1}</span>
             <span><strong>{name}</strong><small>{exercise.sets} × {exercise.repMin}–{exercise.repMax} reps{exercise.repsPerSide ? " per side" : ""}</small></span>
             <ChevronDown className={expanded ? "is-open" : ""} size={17} />
           </button>
           {expanded && <div className="track-set-body">
-            <div className="track-split"><span>{exercise.equipment}</span><div className="track-unit" role="group" aria-label={`${name} unit`}>
+            <div className="track-split"><span>{exercise.equipment}</span><div className="track-set-tools">
+              {alternatives.length > 0 && <ExerciseSwap name={name} value={exercise.id} options={alternatives} showText onChange={(id) => {
+                const option = alternatives.find((entry) => entry.id === id);
+                if (!option) return;
+                store.update((current) => replaceDraftExercise(current, exercise.id, swapWorkoutExercise(exercise, option)));
+                setOpen(slotId);
+              }} />}
+              <div className="track-unit" role="group" aria-label={`${name} unit`}>
               {(["kg", "lb"] as const).map((option) => <button type="button" key={option} aria-pressed={displayUnit === option}
                 onClick={() => { if (option !== displayUnit) store.update((current) => ({ ...current, units: { ...current.units, [exercise.id]: option } })); }}>{option}</button>)}
-            </div></div>
+            </div></div></div>
             {exercise.formTip && <p className="track-form-tip">{exercise.formTip}</p>}
             <div className="track-set-grid track-set-labels"><span>Set</span><span>Weight ({displayUnit})</span><span>Reps</span><span>Done</span></div>
-            {exerciseSets.map((set, index) => <div className="track-set-grid" key={set.setNumber}>
+            {exerciseSets.map((set, index) => <div className="track-set-grid" key={`${exercise.id}:${set.setNumber}`}>
               <span>{set.setNumber}</span>
               <SetInput key={displayUnit} decimal aria-label={`${name} set ${set.setNumber} weight in ${displayUnit}`} value={displayLoadInput(set.weight, displayUnit)}
                 onValue={(weight) => updateSet(exercise, index, { weight: unitToKg(weight, displayUnit) })} />
               <SetInput aria-label={`${name} set ${set.setNumber} reps`} value={String(set.reps)} onValue={(reps) => updateSet(exercise, index, { reps })} />
               <button className="track-check" type="button" aria-pressed={set.completed} disabled={set.reps <= 0}
-                aria-label={`${set.completed ? "Uncheck" : "Complete"} ${name} set ${set.setNumber}`} onClick={() => { setOpen(exercise.id); updateSet(exercise, index, { completed: !set.completed }); }}><Check size={17} /></button>
+                aria-label={`${set.completed ? "Uncheck" : "Complete"} ${name} set ${set.setNumber}`} onClick={() => { setOpen(slotId); updateSet(exercise, index, { completed: !set.completed }); }}><Check size={17} /></button>
             </div>)}
           </div>}
         </article>;
